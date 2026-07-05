@@ -23,6 +23,8 @@ volatile float debug_ch8 = 0.0f;
 
 int main(void)
 {
+    LedBlinkMode led_blink_mode = LED_BLINK_ALTERNATE;
+
     // 初始化系统外设、业务模块和调试通道。
     SYSCFG_DL_init();
     AdcTraceInit();
@@ -42,22 +44,11 @@ int main(void)
 
     DebugUartSetChannel(0, &debug_ch1);
     DebugUartSetChannel(1, &debug_ch2);
-    DebugUartSetChannel(2, &debug_ch3);
-    DebugUartSetChannelCount(3);
-
-    // DebugUartSetChannel(0, &debug_ch1);
-    // DebugUartSetChannel(1, &debug_ch2);
-    // DebugUartSetChannel(2, &debug_ch3);
-    // DebugUartSetChannel(3, &debug_ch4);
-    // DebugUartSetChannel(4, &debug_ch5);
-    // DebugUartSetChannel(5, &debug_ch6);
-    // DebugUartSetChannel(6, &debug_ch7);
-    // DebugUartSetChannel(7, &debug_ch8);
-    // DebugUartSetChannelCount(8);
+    DebugUartSetChannelCount(2);
 
     NVIC_EnableIRQ(TIM_Slice_INST_INT_IRQN);
 
-    LedBlinkSetMode(LED_BLINK_LEFT_RIGHT);
+    LedBlinkSetMode(led_blink_mode);
 
     while (1) {
         DebugUartProcessCommands();
@@ -66,25 +57,20 @@ int main(void)
             gray_sensor_sample_pending = false;
             GraySensorSampleTask();
             TraceControlUpdate();
+
+            if (!GraySensorLineDetected()) {
+                if (led_blink_mode != LED_BLINK_LED3_FLASH) {
+                    led_blink_mode = LED_BLINK_LED3_FLASH;
+                    LedBlinkSetMode(led_blink_mode);
+                }
+            } else if (led_blink_mode != LED_BLINK_ALTERNATE) {
+                led_blink_mode = LED_BLINK_ALTERNATE;
+                LedBlinkSetMode(led_blink_mode);
+            }
         }
 
         debug_ch1 = (float) GraySensorGetLineOffset();
         debug_ch2 = GraySensorLineDetected() ? 1.0f : 0.0f;
-        debug_ch3 = (float) trace_speed_diff_counts_per_s;
-
-        // debug_ch1 = (float) motor_target_speed_counts_per_s[0];
-        // debug_ch2 = (float) motor_speed_counts_per_s[0];
-        // debug_ch3 = (float) motor_target_speed_counts_per_s[1];
-        // debug_ch4 = (float) motor_speed_counts_per_s[1];
-
-        // debug_ch1 = (float) GraySensorGetRawValue(0U);
-        // debug_ch2 = (float) GraySensorGetRawValue(1U);
-        // debug_ch3 = (float) GraySensorGetRawValue(2U);
-        // debug_ch4 = (float) GraySensorGetRawValue(3U);
-        // debug_ch5 = (float) GraySensorGetRawValue(4U);
-        // debug_ch6 = (float) GraySensorGetRawValue(5U);
-        // debug_ch7 = (float) GraySensorGetRawValue(6U);
-        // debug_ch8 = (float) GraySensorGetRawValue(7U);
 
         __WFI();
     }

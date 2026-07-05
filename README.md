@@ -1,0 +1,216 @@
+# MSPM0 智能循迹小车
+
+基于 TI MSPM0G3507 微控制器的智能循迹小车控制固件，具备双电机 FOC 速度闭环、8路灰度传感器黑线检测、串级 PID 循迹控制，以及调试串口在线调参等能力。
+
+## 硬件平台
+
+| 项目 | 说明 |
+|------|------|
+| MCU | MSPM0G3507 (Cortex-M0+, 80MHz) |
+| 封装 | LQFP-64 (PM) |
+| SDK | MSPM0 SDK v2.10.00.04 |
+| IDE | Code Composer Studio Theia |
+
+## 工程结构
+
+```
+├── MSPM0_Test.c        # 主程序入口，系统初始化和主循环
+├── MSPM0_Test.syscfg   # SysConfig 外设/引脚配置文件
+├── pid.c / pid.h       # 通用位置式 PID 控制器
+├── motor.c / motor.h   # 双路电机：编码器测速 + 速度环 PID + H 桥 PWM 输出
+├── gray_sensor.c / .h  # 8 路灰度传感器：模拟选路 ADC 采样 + 黑线偏移计算
+├── trace_control.c / .h # 寻迹位置环：根据黑线偏移做差速转向控制
+├── adc_trace.c / .h    # 单通道 ADC 循迹采样（预留）
+├── debug_uart.c / .h   # 调试串口：周期数据上报 + 文本命令在线调参
+├── rpi_uart.c / .h     # 树莓派串口通信：固定帧二进制协议（备用）
+├── led_blink.c / .h    # 指示灯：12 种预设闪烁模式
+├── time_slice.c / .h   # 软件时间片调度（基于 1ms 定时中断）
+```
+
+## 控制架构
+
+```
+灰度传感器 → 黑线偏移计算 → 位置环 PID (trace_control) → 左/右目标速度
+                                                              ↓
+编码器 A/B → 位置累加 → 速度计算 → 速度环 PID ×2 (motor) → H 桥 PWM ×4
+```
+
+- **位置环**：以黑线偏移量（单位：0.001 倍探头间距）为反馈，输出左右电机差速值
+- **速度环**：以编码器脉冲/秒为反馈，PID 输出 PWM 占空比控制电机转速
+- **串级结构**：位置环为外环，速度环为内环；位置环输出叠加到基础速度后写入速度环目标
+
+## 重要接口
+
+### PID 控制器 (`pid.h`)
+
+```c
+typedef struct {
+    float actual, target;
+    float err, err_last, err_diff, err_inti;
+    float kp, ki, kd;
+    float max_inti, max_control;
+    float control;
+} PID;
+
+void PIDInit(volatile PID* pid, float kp, float ki, float kd,
+             float max_inti, float max_control);
+void PIDReset(volatile PID* pid);
+void PIDSetTarget(volatile PID* pid, float target);
+void PIDSetActual(volatile PID* pid, float actual);
+float PIDCalculate(volatile PID* pid);
+```
+
+标准位置式 PID，含积分限幅 (`max_inti`) 和输出限幅 (`max_control`)。每轮控制前调用 `PIDSetTarget()` / `PIDSetActual()`，然后调用 `PIDCalculate()` 获取控制量。
+
+### 电机控制 (`motor.h`)
+
+```c
+extern volatile int32_t motor_position_count[2];      // 编码器位置计数
+extern volatile int32_t motor_speed_counts_per_s[2];  // 当前速度 (counts/s)
+extern volatile int32_t motor_target_speed_counts_per_s[2]; // 目标速度
+extern volatile int32_t motor_pwm_output[2];          // 当前 PWM 输出
+extern volatile bool motor_closed_loop_enabled[2];     // 速度环使能
+extern volatile PID motor_speed_pid[2];               // 速度环 PID 参数
+
+void MotorInit(void);       // 初始化编码器和 PWM
+void MotorTick1ms(void);    // 每 1ms 调用，测速周期 50ms
+void MotorStopAll(void);    // 停止全部电机
+```
+
+**使用方法**：设置 `motor_closed_loop_enabled[i] = true` 并写入 `motor_target_speed_counts_per_s[i]` 即可启动速度闭环。在线调参直接修改 `motor_speed_pid[i].kp/ki/kd`。`MotorTick1ms()` 由时间片调度器每 1ms 调用，内部每 50ms 执行一次速度计算和 PID 更新。
+
+### 灰度传感器 (`gray_sensor.h`)
+
+```c
+extern volatile bool gray_sensor_sample_pending;  // 采样标志（时间片置位）
+
+void GraySensorInit(void);           // 初始化 ADC 和状态
+void GraySensorSampleTask(void);     // 采集全部 8 路传感器
+int32_t GraySensorGetLineOffset(void);    // 黑线偏移 (-3500 ~ 3500)
+bool GraySensorLineDetected(void);        // 是否检测到有效黑线
+uint16_t GraySensorGetLineContrast(void); // 黑白对比度 (max-min)
+uint16_t GraySensorGetRawValue(uint32_t channel); // 单路原始 ADC 值
+void GraySensorGetRawValues(uint16_t* result);    // 全部 8 路原始值
+```
+
+黑线偏移算法基于加权质心法：对 8 路 ADC 值做最大最小值差分，扣除噪声门限后加幂平均，得到 ±3500 范围的偏移量。单位为 0.001 倍相邻探头间距（如 1000 ≈ 偏右 1 个探头间距）。
+
+### 寻迹位置环 (`trace_control.h`)
+
+```c
+extern volatile PID trace_position_pid;             // 位置环 PID 参数
+extern volatile bool trace_control_enabled;         // 位置环使能标志
+
+void TraceControlInit(void);        // 初始化位置环
+void TraceControlUpdate(void);      // 根据灰度偏移更新左右电机速度
+void TraceControlSetBaseSpeed(int32_t speed_counts_per_s); // 设置基础速度
+void TraceControlSetEnabled(bool enabled);          // 使能/关闭寻迹
+```
+
+每轮灰度采样后调用 `TraceControlUpdate()`，内部读取黑线偏移运行位置环 PID，以差速形式调节左右电机。黑线丢失时自动复位并停车。
+
+### 调试串口 (`debug_uart.h`)
+
+```c
+void DebugUartInit(void);
+void DebugUartSetChannel(uint32_t channel, const volatile float* value);
+void DebugUartSetChannelCount(uint32_t count);
+void DebugUartSend(void);            // 发送所有绑定通道的值
+void DebugUartProcessCommands(void); // 处理接收命令（主循环中持续调用）
+```
+
+**绑定调试变量示例**（主文件中）：
+```c
+DebugUartSetChannel(0, &debug_ch1);  // ch1 = 黑线偏移
+DebugUartSetChannel(1, &debug_ch2);  // ch2 = 黑线检测标志
+DebugUartSetChannelCount(2);
+```
+
+**串口命令一览**（115200 baud，文本格式，换行结束）：
+
+| 命令 | 说明 |
+|------|------|
+| `speed1=500` | 设置电机 1 目标速度 |
+| `speed2=-300` | 设置电机 2 目标速度 |
+| `kp1=0.25` / `ki2=0.1` | 设置电机 1/2 速度环 PID 参数 |
+| `tkp=0.4` / `tki=0.01` | 设置寻迹位置环 PID 参数 |
+| `base=2000` | 设置寻迹基础前进速度 |
+| `trace=0` / `trace=1` | 关闭/开启寻迹位置环 |
+| `stop` | 停车并关闭寻迹 |
+
+### 时间片调度 (`time_slice.h`)
+
+```c
+typedef struct {
+    uint32_t cnt_10ms, cnt_50ms, cnt_100ms, cnt_200ms;
+    uint32_t cnt_500ms, cnt_1s, cnt_2s, cnt_5s;
+} TimeSlice;
+
+void TimeSliceCheck(TimeSlice* time_slice);
+```
+
+由 1ms 定时器中断驱动。当前任务分配：
+- **1ms**：电机测速和速度环更新
+- **10ms**：触发灰度传感器采样标志
+- **100ms**：发送调试串口数据 + 翻转测试 LED
+- **200ms**：刷新 LED 闪烁序列
+
+### LED 闪烁 (`led_blink.h`)
+
+```c
+typedef enum {
+    LED_BLINK_ALTERNATE, LED_BLINK_ALL_FLASH, LED_BLINK_LEFT_RIGHT,
+    LED_BLINK_ALL_ON, LED_BLINK_ALL_OFF,
+    LED_BLINK_LED1_FLASH, LED_BLINK_LED2_FLASH, LED_BLINK_LED3_FLASH,
+    LED_BLINK_PAIR_ALTERNATE, LED_BLINK_FILL_UP, LED_BLINK_DRAIN_DOWN,
+    LED_BLINK_HEARTBEAT, LED_BLINK_MODE_COUNT
+} LedBlinkMode;
+
+void LedBlinkSetMode(LedBlinkMode mode);
+void LedBlinkTask(void);  // 每 200ms 调用一次，刷新一步
+```
+
+## SysConfig 外设总览
+
+| 外设实例 | 引脚 | 用途 |
+|----------|------|------|
+| ADC0 / Trace | PA27 | 灰度传感器 ADC 输入 |
+| TIMA0 / Motor | PA8, PA9, PA15, PA12 | 双路 H 桥 PWM（4通道） |
+| TIMG0 / Step | PB10, PA24 | 步进电机 PWM |
+| TIMG6 / Servo | PA29, PA30 | 舵机 PWM |
+| TIMA1 / TIM_Slice | — | 1ms 定时器 |
+| UART0 / UART_Debug | PA28 (TX), PA31 (RX) | 调试串口 115200 |
+| UART1 / UART_RPi | PA17 (TX), PA18 (RX) | 树莓派串口 115200（备用） |
+| UART2 / UART_HMI | PA21 (TX), PA22 (RX) | HMI 串口 115200 |
+| UART3 / UART_GYRO | PA25 (TX), PA26 (RX) | 陀螺仪串口 115200 |
+| GPIOB / Encoder | PB2, PB3, PB15, PB16 | 双路编码器 A/B 相 |
+| GPIOB / LEDs | PB23, PB24, PB25 | 三色状态 LED |
+| GPIOB / ADC_Choose | PB14, PB20, PB21 | 灰度传感器选路地址 |
+| GPIOB / KEY | PB17, PB18 | 按键输入 |
+| GPIOB / Test | PB22 | 测试 LED |
+| GPIOB / Beep | PB26 | 蜂鸣器 |
+| GPIOB / Laser | PB13 | 激光 |
+| GPIOA / Step_Dir | PA16, PA23 | 步进电机方向控制 |
+
+## 构建与烧录
+
+1. 使用 Code Composer Studio Theia 打开工程目录
+2. SysConfig 会自动生成 `ti_msp_dl_config.h/c`（外设初始化代码）
+3. 编译：`Project → Build Project`
+4. 烧录/调试：`Run → Debug`，使用 XDS110 或板载调试器
+
+## 主循环流程
+
+```
+syscfg_init → 各模块初始化 → 绑定调试通道 → 使能定时中断
+                                ↓
+                    主循环: WFI 等待中断唤醒
+                                ↓
+                    处理调试串口命令 (非中断上下文)
+                                ↓
+                    判断灰度采样标志 → 执行采样任务
+                                ↓
+                    更新寻迹位置环 → 切换 LED 闪烁模式
+                                ↓
+                    写入 debug 变量用于串口周期上报
+```
