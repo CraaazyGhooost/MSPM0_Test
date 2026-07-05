@@ -16,6 +16,9 @@
  * - speed2=-300
  * - kp1=0.56
  * - ki2=0.0006
+ * - tkp=0.4
+ * - base=2000
+ * - trace=0
  * - stop
  *
  * 调用流程：
@@ -25,7 +28,7 @@
  *
  * 注意事项：
  * - 串口中断只负责收字节和组一行命令，真正执行放在主循环。
- * - 本模块依赖 motor 模块提供的目标速度和速度环 PID 接口。
+ * - 本模块依赖 motor 和 trace_control 模块提供的控制接口。
  */
 #include "debug_uart.h"
 
@@ -36,6 +39,7 @@
 
 #include "motor.h"
 #include "ti_msp_dl_config.h"
+#include "trace_control.h"
 
 #define DEBUG_UART_RX_BUF_LEN  64U
 
@@ -52,6 +56,8 @@ static volatile bool debug_rx_overflow;
 static void DebugUartProcessLine(const char* line);
 // 把 kp/ki/kd 指令直接写入指定电机的速度环 PID 参数。
 static bool DebugUartApplyGainCommand(const char* key, uint32_t motor_index, float value);
+// 把 tkp/tki/tkd 指令直接写入寻迹位置环 PID 参数。
+static bool DebugUartApplyTraceGainCommand(const char* key, float value);
 // 解析形如 key=value 的文本命令。
 static bool DebugUartParseAssign(const char* line, char* key_buf, uint32_t key_buf_len, float* value);
 
@@ -167,6 +173,22 @@ static bool DebugUartApplyGainCommand(const char* key, uint32_t motor_index, flo
     return true;
 }
 
+// 把 tkp/tki/tkd 指令直接写入寻迹位置环 PID 参数。
+static bool DebugUartApplyTraceGainCommand(const char* key, float value)
+{
+    if (strcmp(key, "tkp") == 0) {
+        trace_position_pid.kp = value;
+    } else if (strcmp(key, "tki") == 0) {
+        trace_position_pid.ki = value;
+    } else if (strcmp(key, "tkd") == 0) {
+        trace_position_pid.kd = value;
+    } else {
+        return false;
+    }
+
+    return true;
+}
+
 // 按文本内容执行一条调试串口命令。
 static void DebugUartProcessLine(const char* line)
 {
@@ -181,6 +203,7 @@ static void DebugUartProcessLine(const char* line)
     }
 
     if ((strcmp(line, "stop") == 0) || (strcmp(line, "STOP") == 0)) {
+        TraceControlSetEnabled(false);
         MotorStopAll();
         DebugUartSendStatus("ok:", "stop");
         return;
@@ -192,8 +215,25 @@ static void DebugUartProcessLine(const char* line)
     }
 
     key_len = (uint32_t) strlen(key);
+    if (DebugUartApplyTraceGainCommand(key, value)) {
+        DebugUartSendStatus("ok:", line);
+        return;
+    }
+
+    if (strcmp(key, "base") == 0) {
+        TraceControlSetBaseSpeed((int32_t) value);
+        DebugUartSendStatus("ok:", line);
+        return;
+    }
+
+    if (strcmp(key, "trace") == 0) {
+        TraceControlSetEnabled(value != 0.0f);
+        DebugUartSendStatus("ok:", line);
+        return;
+    }
+
     if ((key_len < 2U) || !isdigit((unsigned char) key[key_len - 1U])) {
-        DebugUartSendStatus("err:", "bad_target");
+        DebugUartSendStatus("err:", "unknown_cmd");
         return;
     }
 
@@ -210,6 +250,11 @@ static void DebugUartProcessLine(const char* line)
     }
 
     if ((strcmp(key, "speed") == 0) || (strcmp(key, "target") == 0) || (strcmp(key, "sp") == 0)) {
+        if (trace_control_enabled) {
+            DebugUartSendStatus("err:", "trace_enabled");
+            return;
+        }
+
         motor_target_speed_counts_per_s[motor_index] = (int32_t) value;
         motor_closed_loop_enabled[motor_index] = true;
         DebugUartSendStatus("ok:", line);

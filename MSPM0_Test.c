@@ -3,6 +3,7 @@
 #include "debug_uart.h"
 #include "gray_sensor.h"
 #include "motor.h"
+#include "trace_control.h"
 #include "time_slice.h"
 #include "led_blink.h"
 
@@ -16,7 +17,6 @@ volatile float debug_ch6 = 0.0f;
 volatile float debug_ch7 = 0.0f;
 volatile float debug_ch8 = 0.0f;
 
-#define MOTOR_TARGET_SPEED_COUNTS_PER_S     (2000)
 #define MOTOR_PID_KP                        (0.25f)
 #define MOTOR_PID_KI                        (0.1f)
 #define MOTOR_PID_KD                        (0.0f)
@@ -33,14 +33,12 @@ int main(void)
     motor_speed_pid[0].kp = MOTOR_PID_KP;
     motor_speed_pid[0].ki = MOTOR_PID_KI;
     motor_speed_pid[0].kd = MOTOR_PID_KD;
-    motor_target_speed_counts_per_s[0] = MOTOR_TARGET_SPEED_COUNTS_PER_S;
-    motor_closed_loop_enabled[0] = true;
 
     motor_speed_pid[1].kp = MOTOR_PID_KP;
     motor_speed_pid[1].ki = MOTOR_PID_KI;
     motor_speed_pid[1].kd = MOTOR_PID_KD;
-    motor_target_speed_counts_per_s[1] = MOTOR_TARGET_SPEED_COUNTS_PER_S;
-    motor_closed_loop_enabled[1] = true;
+
+    TraceControlInit();
 
     DebugUartSetChannel(0, &debug_ch1);
     DebugUartSetChannel(1, &debug_ch2);
@@ -67,11 +65,12 @@ int main(void)
         if (gray_sensor_sample_pending) {
             gray_sensor_sample_pending = false;
             GraySensorSampleTask();
+            TraceControlUpdate();
         }
 
         debug_ch1 = (float) GraySensorGetLineOffset();
         debug_ch2 = GraySensorLineDetected() ? 1.0f : 0.0f;
-        debug_ch3 = (float) GraySensorGetLineContrast();
+        debug_ch3 = (float) trace_speed_diff_counts_per_s;
 
         // debug_ch1 = (float) motor_target_speed_counts_per_s[0];
         // debug_ch2 = (float) motor_speed_counts_per_s[0];
