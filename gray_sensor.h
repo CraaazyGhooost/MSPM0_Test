@@ -9,6 +9,9 @@
  * - GraySensorSampleTask()：采集 8 路灰度传感器模拟值。
  * - GraySensorGetRawValue()：读取指定通道最近一次原始值。
  * - GraySensorGetRawValues()：拷贝 8 路最近一次原始值。
+ * - GraySensorGetLineOffset()：读取黑线相对中心偏移量。
+ * - GraySensorLineDetected()：判断当前是否检测到有效黑线。
+ * - GraySensorGetLineContrast()：读取本次 8 路 ADC 的最大最小差值。
  *
  * 调用流程：
  * 1. 系统完成 SYSCFG_DL_init() 后调用 GraySensorInit()。
@@ -38,5 +41,11 @@ void GraySensorSampleTask(void);
 uint16_t GraySensorGetRawValue(uint32_t channel);
 // 拷贝 8 路最近一次原始 ADC 数值。
 void GraySensorGetRawValues(uint16_t* result);
+// 读取黑线相对中心的偏移量，负值为左偏，正值为右偏。
+int32_t GraySensorGetLineOffset(void);
+// 判断当前采样是否检测到有效黑线。
+bool GraySensorLineDetected(void);
+// 读取 8 路原始 ADC 的最大最小差值，用于观察黑白对比度。
+uint16_t GraySensorGetLineContrast(void);
 
 #endif /* GRAY_SENSOR_H */

@@ -9,6 +9,9 @@
  * - GraySensorSampleTask()：采集并更新 8 路灰度传感器原始值。
  * - GraySensorGetRawValue()：返回指定通道最近一次原始 ADC 数值。
  * - GraySensorGetRawValues()：拷贝 8 路最近一次原始 ADC 数值。
+ * - GraySensorGetLineOffset()：返回黑线相对中心偏移量。
+ * - GraySensorLineDetected()：返回当前是否检测到有效黑线。
+ * - GraySensorGetLineContrast()：返回当前黑白对比度。
  *
  * 调用流程：
  * 1. 初始化阶段调用 GraySensorInit()。
@@ -26,9 +29,29 @@
 #define GRAY_SENSOR_SAMPLE_COUNT    8U
 #define GRAY_SENSOR_ADC_TIMEOUT     100000U
 #define GRAY_SENSOR_ADC_SAMPLE_CYCLES  8U
+#define GRAY_SENSOR_LINE_MIN_CONTRAST  500U
+#define GRAY_SENSOR_LINE_NOISE_DIVISOR 8U
+
+// 设为 1 表示黑线 ADC 低于白底；如硬件相反，改为 0。
+#define GRAY_SENSOR_BLACK_LOW       1U
 
 volatile bool gray_sensor_sample_pending;
 static volatile uint16_t gray_sensor_raw_value[GRAY_SENSOR_COUNT];
+static volatile int32_t gray_sensor_line_offset;
+static volatile bool gray_sensor_line_detected;
+static volatile uint16_t gray_sensor_line_contrast;
+
+// 8 路传感器从左到右的位置，单位为 0.001 个相邻探头间距。
+static const int32_t gray_sensor_position[GRAY_SENSOR_COUNT] = {
+    -3500,
+    -2500,
+    -1500,
+    -500,
+    500,
+    1500,
+    2500,
+    3500
+};
 
 // 运行时固定 Trace ADC 采样参数，避免 SysConfig GUI 保存时丢失关键配置。
 static void GraySensorConfigureAdc(void)
@@ -112,6 +135,77 @@ static uint16_t GraySensorReadAdc(void)
     return result;
 }
 
+// 根据 8 路 ADC 值计算黑线质心偏移。
+static void GraySensorUpdateLineOffset(void)
+{
+    uint32_t i;
+    uint16_t min_value;
+    uint16_t max_value;
+    uint16_t contrast;
+    uint32_t noise_margin;
+    uint32_t weight;
+    uint32_t weight_sum;
+    int64_t weighted_sum;
+
+    min_value = gray_sensor_raw_value[0];
+    max_value = gray_sensor_raw_value[0];
+    for (i = 1U; i < GRAY_SENSOR_COUNT; i++) {
+        if (gray_sensor_raw_value[i] < min_value) {
+            min_value = gray_sensor_raw_value[i];
+        }
+        if (gray_sensor_raw_value[i] > max_value) {
+            max_value = gray_sensor_raw_value[i];
+        }
+    }
+
+    contrast = (uint16_t) (max_value - min_value);
+    gray_sensor_line_contrast = contrast;
+    if (contrast < GRAY_SENSOR_LINE_MIN_CONTRAST) {
+        gray_sensor_line_detected = false;
+        gray_sensor_line_offset = 0;
+        return;
+    }
+
+    noise_margin = contrast / GRAY_SENSOR_LINE_NOISE_DIVISOR;
+    if (noise_margin == 0U) {
+        noise_margin = 1U;
+    }
+
+    weight_sum = 0U;
+    weighted_sum = 0;
+    for (i = 0U; i < GRAY_SENSOR_COUNT; i++) {
+#if GRAY_SENSOR_BLACK_LOW
+        weight = (uint32_t) (max_value - gray_sensor_raw_value[i]);
+#else
+        weight = (uint32_t) (gray_sensor_raw_value[i] - min_value);
+#endif
+        if (weight <= noise_margin) {
+            continue;
+        }
+
+        weight -= noise_margin;
+        weight_sum += weight;
+        weighted_sum += (int64_t) weight * gray_sensor_position[i];
+    }
+
+    if (weight_sum == 0U) {
+        gray_sensor_line_detected = false;
+        gray_sensor_line_offset = 0;
+        return;
+    }
+
+    if (weighted_sum >= 0) {
+        gray_sensor_line_offset =
+            (int32_t) ((weighted_sum + ((int64_t) weight_sum / 2)) /
+            (int64_t) weight_sum);
+    } else {
+        gray_sensor_line_offset =
+            (int32_t) ((weighted_sum - ((int64_t) weight_sum / 2)) /
+            (int64_t) weight_sum);
+    }
+    gray_sensor_line_detected = true;
+}
+
 // 初始化灰度传感器采样模块的状态变量。
 void GraySensorInit(void)
 {
@@ -123,6 +217,9 @@ void GraySensorInit(void)
     for (i = 0U; i < GRAY_SENSOR_COUNT; i++) {
         gray_sensor_raw_value[i] = 0U;
     }
+    gray_sensor_line_offset = 0;
+    gray_sensor_line_detected = false;
+    gray_sensor_line_contrast = 0U;
     gray_sensor_sample_pending = false;
 }
 
@@ -147,6 +244,8 @@ void GraySensorSampleTask(void)
         gray_sensor_raw_value[GRAY_SENSOR_COUNT - 1U - channel] =
             (uint16_t) (sum / GRAY_SENSOR_SAMPLE_COUNT);
     }
+
+    GraySensorUpdateLineOffset();
 }
 
 // 读取指定通道最近一次原始 ADC 数值。
@@ -169,4 +268,25 @@ void GraySensorGetRawValues(uint16_t* result)
     for (i = 0U; i < GRAY_SENSOR_COUNT; i++) {
         result[i] = gray_sensor_raw_value[i];
     }
+}
+
+// 读取黑线相对中心的偏移量，负值为左偏，正值为右偏。
+int32_t GraySensorGetLineOffset(void)
+{
+    // 单位为 0.001 个相邻探头间距，例如 1000 约等于偏右 1 个探头间距。
+    return gray_sensor_line_offset;
+}
+
+// 判断当前采样是否检测到有效黑线。
+bool GraySensorLineDetected(void)
+{
+    // 对比度不足或权重全被噪声门限滤掉时返回 false。
+    return gray_sensor_line_detected;
+}
+
+// 读取 8 路原始 ADC 的最大最小差值，用于观察黑白对比度。
+uint16_t GraySensorGetLineContrast(void)
+{
+    // 数值越大，说明 8 路中黑白差异越明显。
+    return gray_sensor_line_contrast;
 }

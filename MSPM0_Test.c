@@ -45,8 +45,7 @@ int main(void)
     DebugUartSetChannel(0, &debug_ch1);
     DebugUartSetChannel(1, &debug_ch2);
     DebugUartSetChannel(2, &debug_ch3);
-    DebugUartSetChannel(3, &debug_ch4);
-    DebugUartSetChannelCount(4);
+    DebugUartSetChannelCount(3);
 
     // DebugUartSetChannel(0, &debug_ch1);
     // DebugUartSetChannel(1, &debug_ch2);
@@ -70,10 +69,14 @@ int main(void)
             GraySensorSampleTask();
         }
 
-        debug_ch1 = (float) motor_target_speed_counts_per_s[0];
-        debug_ch2 = (float) motor_speed_counts_per_s[0];
-        debug_ch3 = (float) motor_target_speed_counts_per_s[1];
-        debug_ch4 = (float) motor_speed_counts_per_s[1];
+        debug_ch1 = (float) GraySensorGetLineOffset();
+        debug_ch2 = GraySensorLineDetected() ? 1.0f : 0.0f;
+        debug_ch3 = (float) GraySensorGetLineContrast();
+
+        // debug_ch1 = (float) motor_target_speed_counts_per_s[0];
+        // debug_ch2 = (float) motor_speed_counts_per_s[0];
+        // debug_ch3 = (float) motor_target_speed_counts_per_s[1];
+        // debug_ch4 = (float) motor_speed_counts_per_s[1];
 
         // debug_ch1 = (float) GraySensorGetRawValue(0U);
         // debug_ch2 = (float) GraySensorGetRawValue(1U);
