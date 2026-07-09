@@ -25,6 +25,7 @@
 #include "jy901.h"
 #include "led_blink.h"
 #include "motor.h"
+#include "step_motor.h"
 #include "ti_msp_dl_config.h"
 
 extern TimeSlice slice;

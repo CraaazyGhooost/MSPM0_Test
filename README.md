@@ -23,6 +23,7 @@
 ├── adc_trace.c / .h    # 单通道 ADC 循迹采样（预留）
 ├── debug_uart.c / .h   # 调试串口：周期数据上报 + 文本命令在线调参
 ├── jy901.c / .h        # JY901 陀螺仪：UART 接收解析姿态角
+├── step_motor.c / .h   # 双路步进电机：PWM STEP 脉冲 + DIR 方向控制
 ├── rpi_uart.c / .h     # 树莓派串口通信：固定帧二进制协议（备用）
 ├── led_blink.c / .h    # 指示灯：12 种预设闪烁模式
 ├── time_slice.c / .h   # 软件时间片调度（基于 1ms 定时中断）
@@ -109,6 +110,25 @@ void TraceControlSetEnabled(bool enabled);          // 使能/关闭寻迹
 ```
 
 每轮灰度采样后调用 `TraceControlUpdate()`，内部读取黑线偏移运行位置环 PID，以差速形式调节左右电机。黑线丢失时自动复位并停车。
+
+### 步进电机 (`step_motor.h`)
+
+```c
+extern volatile int32_t step_motor_target_speed_pps[2]; // 目标速度，单位 pps
+extern volatile int32_t step_motor_actual_speed_pps[2]; // 当前实际输出速度
+extern volatile bool step_motor_enabled[2];             // STEP 输出使能状态
+
+void StepMotorInit(void);
+bool StepMotorSetSpeed(uint32_t motor_index, int32_t speed_pps);
+bool StepMotorSetSpeeds(int32_t motor0_speed_pps, int32_t motor1_speed_pps);
+void StepMotorStop(uint32_t motor_index);
+void StepMotorStopAll(void);
+uint32_t StepMotorGetMaxSpeedPps(void);
+uint32_t StepMotorGetMaxSpeedPpsForMotor(uint32_t motor_index);
+uint32_t StepMotorGetSharedSpeedPps(void);
+```
+
+速度单位为 `pps`（STEP 脉冲/秒），正负号表示方向，0 表示停止。当前 SysConfig 把两路 STEP 分别放在 `Step1/TIMG0` 和 `Step2/TIMG7`，两路可同时输出不同绝对值的脉冲频率。超出对应定时器上限的速度会被限幅到该路最大可输出频率。
 
 ### 调试串口 (`debug_uart.h`)
 
@@ -201,7 +221,8 @@ void LedBlinkTask(void);  // 每 200ms 调用一次，刷新一步
 |----------|------|------|
 | ADC0 / Trace | PA27 | 灰度传感器 ADC 输入 |
 | TIMA0 / Motor | PA8, PA9, PA15, PA12 | 双路 H 桥 PWM（4通道） |
-| TIMG0 / Step | PB10, PA24 | 步进电机 PWM |
+| TIMG0 / Step1 | PB10 | 0 号步进电机 STEP PWM |
+| TIMG7 / Step2 | PA24 | 1 号步进电机 STEP PWM |
 | TIMG6 / Servo | PA29, PA30 | 舵机 PWM |
 | TIMA1 / TIM_Slice | — | 1ms 定时器 |
 | UART0 / UART_Debug | PA28 (TX), PA31 (RX) | 调试串口 115200 |

@@ -4,6 +4,7 @@
 #include "gray_sensor.h"
 #include "jy901.h"
 #include "motor.h"
+#include "step_motor.h"
 #include "trace_control.h"
 #include "time_slice.h"
 #include "led_blink.h"
@@ -34,6 +35,7 @@ int main(void)
     DebugUartInit();
     Jy901Init();
     MotorInit();
+    StepMotorInit();
 
     motor_speed_pid[0].kp = MOTOR_PID_KP;
     motor_speed_pid[0].ki = MOTOR_PID_KI;

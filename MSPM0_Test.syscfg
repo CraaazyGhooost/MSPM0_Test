@@ -24,6 +24,7 @@ const PWM           = scripting.addModule("/ti/driverlib/PWM", {}, false);
 const PWM1          = PWM.addInstance();
 const PWM2          = PWM.addInstance();
 const PWM3          = PWM.addInstance();
+const PWM4          = PWM.addInstance();
 const SYSCTL        = scripting.addModule("/ti/driverlib/SYSCTL");
 const TIMER         = scripting.addModule("/ti/driverlib/TIMER", {}, false);
 const TIMER1        = TIMER.addInstance();
@@ -124,8 +125,10 @@ GPIO7.port                          = "PORTA";
 GPIO7.associatedPins.create(2);
 GPIO7.associatedPins[0].assignedPin = "16";
 GPIO7.associatedPins[0].$name       = "DIR1";
+GPIO7.associatedPins[0].pin.$assign = "PA16";
 GPIO7.associatedPins[1].assignedPin = "23";
 GPIO7.associatedPins[1].$name       = "DIR2";
+GPIO7.associatedPins[1].pin.$assign = "PA23";
 
 GPIO8.$name                         = "KEY";
 GPIO8.associatedPins.create(2);
@@ -165,27 +168,20 @@ PWM1.PWM_CHANNEL_3.ccValue              = 800;
 PWM1.ccp2PinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric6";
 PWM1.ccp3PinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric7";
 
-PWM2.$name                              = "Step";
 PWM2.clockPrescale                      = 8;
 PWM2.timerStartTimer                    = true;
 PWM2.pwmMode                            = "EDGE_ALIGN_UP";
-PWM2.peripheral.$assign                 = "TIMG0";
-PWM2.peripheral.ccp0Pin.$assign         = "PB10";
-PWM2.peripheral.ccp1Pin.$assign         = "PA24";
+PWM2.$name                              = "Step1";
+PWM2.ccIndex                            = [0];
 PWM2.PWM_CHANNEL_0.$name                = "ti_driverlib_pwm_PWMTimerCC4";
 PWM2.PWM_CHANNEL_0.ccValue              = 300;
-PWM2.PWM_CHANNEL_1.$name                = "ti_driverlib_pwm_PWMTimerCC5";
-PWM2.PWM_CHANNEL_1.ccValue              = 700;
 PWM2.ccp0PinConfig.direction            = scripting.forceWrite("OUTPUT");
 PWM2.ccp0PinConfig.hideOutputInversion  = scripting.forceWrite(false);
 PWM2.ccp0PinConfig.onlyInternalResistor = scripting.forceWrite(false);
 PWM2.ccp0PinConfig.passedPeripheralType = scripting.forceWrite("Digital");
 PWM2.ccp0PinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric8";
-PWM2.ccp1PinConfig.direction            = scripting.forceWrite("OUTPUT");
-PWM2.ccp1PinConfig.hideOutputInversion  = scripting.forceWrite(false);
-PWM2.ccp1PinConfig.onlyInternalResistor = scripting.forceWrite(false);
-PWM2.ccp1PinConfig.passedPeripheralType = scripting.forceWrite("Digital");
-PWM2.ccp1PinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric9";
+PWM2.peripheral.$assign                 = "TIMG8";
+PWM2.peripheral.ccp0Pin.$assign         = "PB10";
 
 PWM3.$name                              = "Servo";
 PWM3.clockDivider                       = 8;
@@ -209,6 +205,20 @@ PWM3.ccp1PinConfig.hideOutputInversion  = scripting.forceWrite(false);
 PWM3.ccp1PinConfig.onlyInternalResistor = scripting.forceWrite(false);
 PWM3.ccp1PinConfig.passedPeripheralType = scripting.forceWrite("Digital");
 PWM3.ccp1PinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric16";
+
+PWM4.$name                              = "Step2";
+PWM4.ccIndex                            = [1];
+PWM4.clockPrescale                      = 8;
+PWM4.timerStartTimer                    = true;
+PWM4.pwmMode                            = "EDGE_ALIGN_UP";
+PWM4.ccp1PinConfig.direction            = scripting.forceWrite("OUTPUT");
+PWM4.ccp1PinConfig.hideOutputInversion  = scripting.forceWrite(false);
+PWM4.ccp1PinConfig.onlyInternalResistor = scripting.forceWrite(false);
+PWM4.ccp1PinConfig.passedPeripheralType = scripting.forceWrite("Digital");
+PWM4.ccp1PinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric17";
+PWM4.peripheral.$assign                 = "TIMG0";
+PWM4.peripheral.ccp1Pin.$assign         = "PA24";
+PWM4.PWM_CHANNEL_1.$name                = "ti_driverlib_pwm_PWMTimerCC5";
 
 SYSCTL.forceDefaultClkConfig = true;
 SYSCTL.clockTreeEn           = true;
@@ -273,23 +283,21 @@ UART4.$name                            = "UART_GYRO";
 UART4.peripheral.$assign               = "UART3";
 UART4.peripheral.rxPin.$assign         = "PA25";
 UART4.peripheral.txPin.$assign         = "PA26";
-UART4.txPinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric13";
 UART4.txPinConfig.direction            = scripting.forceWrite("OUTPUT");
 UART4.txPinConfig.hideOutputInversion  = scripting.forceWrite(false);
 UART4.txPinConfig.onlyInternalResistor = scripting.forceWrite(false);
 UART4.txPinConfig.passedPeripheralType = scripting.forceWrite("Digital");
-UART4.rxPinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric14";
+UART4.txPinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric13";
 UART4.rxPinConfig.hideOutputInversion  = scripting.forceWrite(false);
 UART4.rxPinConfig.onlyInternalResistor = scripting.forceWrite(false);
 UART4.rxPinConfig.passedPeripheralType = scripting.forceWrite("Digital");
+UART4.rxPinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric14";
 
 /**
  * Pinmux solution for unlocked pins/peripherals. This ensures that minor changes to the automatic solver in a future
  * version of the tool will not impact the pinmux you originally saw.  These lines can be completely deleted in order to
  * re-solve from scratch.
  */
-Board.peripheral.$suggestSolution            = "DEBUGSS";
-Board.peripheral.swclkPin.$suggestSolution   = "PA20";
-Board.peripheral.swdioPin.$suggestSolution   = "PA19";
-GPIO7.associatedPins[0].pin.$suggestSolution = "PA16";
-GPIO7.associatedPins[1].pin.$suggestSolution = "PA23";
+Board.peripheral.$suggestSolution          = "DEBUGSS";
+Board.peripheral.swclkPin.$suggestSolution = "PA20";
+Board.peripheral.swdioPin.$suggestSolution = "PA19";
