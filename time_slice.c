@@ -22,6 +22,7 @@
 
 #include "debug_uart.h"
 #include "gray_sensor.h"
+#include "jy901.h"
 #include "led_blink.h"
 #include "motor.h"
 #include "ti_msp_dl_config.h"
@@ -57,6 +58,8 @@ void TimeSliceCheck(TimeSlice* time_slice){
     }
     if(++time_slice->cnt_50ms >= 50){
         time_slice->cnt_50ms = 0;
+
+        jy901_sample_pending = true;
     }
     if(++time_slice->cnt_100ms >= 100){
         time_slice->cnt_100ms = 0;

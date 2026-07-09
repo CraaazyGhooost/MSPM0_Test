@@ -2,6 +2,7 @@
 #include "adc_trace.h"
 #include "debug_uart.h"
 #include "gray_sensor.h"
+#include "jy901.h"
 #include "motor.h"
 #include "trace_control.h"
 #include "time_slice.h"
@@ -24,12 +25,14 @@ volatile float debug_ch8 = 0.0f;
 int main(void)
 {
     LedBlinkMode led_blink_mode = LED_BLINK_ALTERNATE;
+    Jy901Data jy901_data;
 
     // 初始化系统外设、业务模块和调试通道。
     SYSCFG_DL_init();
     AdcTraceInit();
     GraySensorInit();
     DebugUartInit();
+    Jy901Init();
     MotorInit();
 
     motor_speed_pid[0].kp = MOTOR_PID_KP;
@@ -44,7 +47,8 @@ int main(void)
 
     DebugUartSetChannel(0, &debug_ch1);
     DebugUartSetChannel(1, &debug_ch2);
-    DebugUartSetChannelCount(2);
+    DebugUartSetChannel(2, &debug_ch3);
+    DebugUartSetChannelCount(3);
 
     NVIC_EnableIRQ(TIM_Slice_INST_INT_IRQN);
 
@@ -69,8 +73,14 @@ int main(void)
             }
         }
 
-        debug_ch1 = (float) GraySensorGetLineOffset();
-        debug_ch2 = GraySensorLineDetected() ? 1.0f : 0.0f;
+        if (jy901_sample_pending) {
+            jy901_sample_pending = false;
+            if (Jy901ReadData(&jy901_data)) {
+                debug_ch1 = jy901_data.roll_deg;
+                debug_ch2 = jy901_data.pitch_deg;
+                debug_ch3 = jy901_data.yaw_deg;
+            }
+        }
 
         __WFI();
     }

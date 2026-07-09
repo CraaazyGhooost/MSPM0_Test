@@ -22,6 +22,7 @@
 ├── trace_control.c / .h # 寻迹位置环：根据黑线偏移做差速转向控制
 ├── adc_trace.c / .h    # 单通道 ADC 循迹采样（预留）
 ├── debug_uart.c / .h   # 调试串口：周期数据上报 + 文本命令在线调参
+├── jy901.c / .h        # JY901 陀螺仪：UART 接收解析姿态角
 ├── rpi_uart.c / .h     # 树莓派串口通信：固定帧二进制协议（备用）
 ├── led_blink.c / .h    # 指示灯：12 种预设闪烁模式
 ├── time_slice.c / .h   # 软件时间片调度（基于 1ms 定时中断）
@@ -138,6 +139,29 @@ DebugUartSetChannelCount(2);
 | `trace=0` / `trace=1` | 关闭/开启寻迹位置环 |
 | `stop` | 停车并关闭寻迹 |
 
+### JY901 陀螺仪 (`jy901.h`)
+
+```c
+typedef struct {
+    float acc_x_g, acc_y_g, acc_z_g;
+    float gyro_x_dps, gyro_y_dps, gyro_z_dps;
+    float roll_deg, pitch_deg, yaw_deg;
+    float temperature_c;
+} Jy901Data;
+
+extern volatile bool jy901_sample_pending;
+
+void Jy901Init(void);
+bool Jy901ReadData(Jy901Data* data);
+bool Jy901DataReady(void);
+```
+
+JY901 通过 `UART_GYRO` 接入，默认按模块周期上报数据解析。协议帧长 11 字节，帧头 `0x55`，类型 `0x51/0x52/0x53` 分别对应加速度、角速度、姿态角，最后 1 字节为前 10 字节累加和。当前主程序每 50ms 读取一次缓存姿态角，并通过调试串口输出：
+
+- `ch1`：roll，单位 deg
+- `ch2`：pitch，单位 deg
+- `ch3`：yaw，单位 deg
+
 ### 时间片调度 (`time_slice.h`)
 
 ```c
@@ -152,6 +176,7 @@ void TimeSliceCheck(TimeSlice* time_slice);
 由 1ms 定时器中断驱动。当前任务分配：
 - **1ms**：电机测速和速度环更新
 - **10ms**：触发灰度传感器采样标志
+- **50ms**：触发 JY901 姿态数据读取标志
 - **100ms**：发送调试串口数据 + 翻转测试 LED
 - **200ms**：刷新 LED 闪烁序列
 
