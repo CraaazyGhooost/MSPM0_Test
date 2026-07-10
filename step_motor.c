@@ -80,15 +80,15 @@ bool StepMotorSetSpeed(uint32_t motor_index, int32_t speed_pps)
 
     if (speed_pps > 0) {
         if (motor_index == 0U) {
-            DL_GPIO_setPins(Step_Dir_PORT, Step_Dir_DIR1_PIN);
+            DL_GPIO_setPins(Step_Dir_DIR1_PORT, Step_Dir_DIR1_PIN);
         } else {
-            DL_GPIO_setPins(Step_Dir_PORT, Step_Dir_DIR2_PIN);
+            DL_GPIO_setPins(Step_Dir_DIR2_PORT, Step_Dir_DIR2_PIN);
         }
     } else if (speed_pps < 0) {
         if (motor_index == 0U) {
-            DL_GPIO_clearPins(Step_Dir_PORT, Step_Dir_DIR1_PIN);
+            DL_GPIO_clearPins(Step_Dir_DIR1_PORT, Step_Dir_DIR1_PIN);
         } else {
-            DL_GPIO_clearPins(Step_Dir_PORT, Step_Dir_DIR2_PIN);
+            DL_GPIO_clearPins(Step_Dir_DIR2_PORT, Step_Dir_DIR2_PIN);
         }
     }
 
@@ -113,7 +113,8 @@ bool StepMotorSetSpeeds(int32_t motor0_speed_pps, int32_t motor1_speed_pps)
 void StepMotorInit(void)
 {
     StepMotorStopAll();
-    DL_GPIO_clearPins(Step_Dir_PORT, Step_Dir_DIR1_PIN | Step_Dir_DIR2_PIN);
+    DL_GPIO_clearPins(Step_Dir_DIR1_PORT, Step_Dir_DIR1_PIN);
+    DL_GPIO_clearPins(Step_Dir_DIR2_PORT, Step_Dir_DIR2_PIN);
 }
 
 bool StepMotorCanApplySpeeds(int32_t motor0_speed_pps,

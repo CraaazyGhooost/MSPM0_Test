@@ -56,6 +56,9 @@ int main(void)
 
     LedBlinkSetMode(led_blink_mode);
 
+    StepMotorSetSpeed(0, 1000);
+    StepMotorSetSpeed(1, 1000);
+
     while (1) {
         DebugUartProcessCommands();
 
@@ -65,8 +68,8 @@ int main(void)
             TraceControlUpdate();
 
             if (!GraySensorLineDetected()) {
-                if (led_blink_mode != LED_BLINK_LED3_FLASH) {
-                    led_blink_mode = LED_BLINK_LED3_FLASH;
+                if (led_blink_mode != LED_BLINK_LED1_FLASH) {
+                    led_blink_mode = LED_BLINK_LED1_FLASH;
                     LedBlinkSetMode(led_blink_mode);
                 }
             } else if (led_blink_mode != LED_BLINK_ALTERNATE) {
