@@ -20,6 +20,7 @@
 ├── motor.c / motor.h   # 双路电机：编码器测速 + 速度环 PID + H 桥 PWM 输出
 ├── gray_sensor.c / .h  # 8 路灰度传感器：模拟选路 ADC 采样 + 黑线偏移计算
 ├── trace_control.c / .h # 寻迹位置环：根据黑线偏移做差速转向控制
+├── imu_control.c / .h # IMU 姿态环：根据 JY901 yaw 做原地转弯和直线保持
 ├── adc_trace.c / .h    # 单通道 ADC 循迹采样（预留）
 ├── debug_uart.c / .h   # 调试串口：周期数据上报 + 文本命令在线调参
 ├── jy901.c / .h        # JY901 陀螺仪：UART 接收解析姿态角
@@ -111,6 +112,25 @@ void TraceControlSetEnabled(bool enabled);          // 使能/关闭寻迹
 
 每轮灰度采样后调用 `TraceControlUpdate()`，内部读取黑线偏移运行位置环 PID，以差速形式调节左右电机。黑线丢失时自动复位并停车。
 
+### IMU 姿态环 (`imu_control.h`)
+
+```c
+extern volatile PID imu_turn_angle_pid;       // 原地转弯角度环 PID 参数
+extern volatile PID imu_straight_yaw_pid;     // 直线 yaw 保持 PID 参数
+extern volatile ImuControlMode imu_control_mode;
+extern volatile float imu_turn_error_deg;     // 原地转弯角度误差
+extern volatile float imu_straight_error_deg; // 直线 yaw 误差
+
+void ImuControlInit(void);
+bool ImuControlStartTurn(float angle_deg);
+bool ImuControlStartStraight(int32_t base_speed_counts_per_s);
+bool ImuControlStartStraightWithYaw(float target_yaw_deg, int32_t base_speed_counts_per_s);
+void ImuControlUpdate(void);
+void ImuControlStop(void);
+```
+
+原地转弯模式启动时记录 JY901 当前 yaw，后续用 yaw 增量累计相对转角，PID 输出写入两路电机速度环目标：左轮为 `+speed`，右轮为 `-speed`。直线模式以当前 yaw 或指定 yaw 为目标，yaw PID 输出左右轮差速，叠加到基础前进速度上。若实车修正方向相反，可在 `imu_control.c` 中调整左右轮符号宏。
+
 ### 步进电机 (`step_motor.h`)
 
 ```c
@@ -157,6 +177,13 @@ DebugUartSetChannelCount(2);
 | `tkp=0.4` / `tki=0.01` | 设置寻迹位置环 PID 参数 |
 | `base=2000` | 设置寻迹基础前进速度 |
 | `trace=0` / `trace=1` | 关闭/开启寻迹位置环 |
+| `turn=90` | 关闭寻迹并启动原地相对转弯 90° |
+| `akp=35` / `aki=0` / `akd=0` | 设置原地转弯角度环 PID 参数 |
+| `turnmax=1600` / `turntol=2` | 设置转弯速度限幅和到达角度阈值 |
+| `straight=2000` / `yawline=2000` | 关闭寻迹，以当前 yaw 为目标直线行驶 |
+| `yawtarget=30` | 以指定 yaw 角作为目标方向直线行驶 |
+| `ykp=30` / `yki=0` / `ykd=0` | 设置直线 yaw 保持 PID 参数 |
+| `yawbase=2000` / `yawmax=1200` | 设置直线基础速度和 yaw 差速限幅 |
 | `stop` | 停车并关闭寻迹 |
 
 ### JY901 陀螺仪 (`jy901.h`)

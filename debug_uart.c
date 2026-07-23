@@ -17,8 +17,12 @@
  * - kp1=0.56
  * - ki2=0.0006
  * - tkp=0.4
+ * - akp=35.0
+ * - ykp=30.0
  * - base=2000
  * - trace=0
+ * - turn=90
+ * - straight=2000
  * - stop
  *
  * 调用流程：
@@ -28,7 +32,7 @@
  *
  * 注意事项：
  * - 串口中断只负责收字节和组一行命令，真正执行放在主循环。
- * - 本模块依赖 motor 和 trace_control 模块提供的控制接口。
+ * - 本模块依赖 motor、trace_control 和 imu_control 模块提供的控制接口。
  */
 #include "debug_uart.h"
 
@@ -40,6 +44,7 @@
 #include "motor.h"
 #include "ti_msp_dl_config.h"
 #include "trace_control.h"
+#include "imu_control.h"
 
 #define DEBUG_UART_RX_BUF_LEN  64U
 
@@ -58,6 +63,10 @@ static void DebugUartProcessLine(const char* line);
 static bool DebugUartApplyGainCommand(const char* key, uint32_t motor_index, float value);
 // 把 tkp/tki/tkd 指令直接写入寻迹位置环 PID 参数。
 static bool DebugUartApplyTraceGainCommand(const char* key, float value);
+// 把 akp/aki/akd 指令直接写入 IMU 原地转弯角度环 PID 参数。
+static bool DebugUartApplyImuTurnGainCommand(const char* key, float value);
+// 把 ykp/yki/ykd 指令直接写入 IMU 直线 yaw 环 PID 参数。
+static bool DebugUartApplyImuStraightGainCommand(const char* key, float value);
 // 解析形如 key=value 的文本命令。
 static bool DebugUartParseAssign(const char* line, char* key_buf, uint32_t key_buf_len, float* value);
 
@@ -189,6 +198,38 @@ static bool DebugUartApplyTraceGainCommand(const char* key, float value)
     return true;
 }
 
+// 把 akp/aki/akd 指令直接写入 IMU 原地转弯角度环 PID 参数。
+static bool DebugUartApplyImuTurnGainCommand(const char* key, float value)
+{
+    if (strcmp(key, "akp") == 0) {
+        imu_turn_angle_pid.kp = value;
+    } else if (strcmp(key, "aki") == 0) {
+        imu_turn_angle_pid.ki = value;
+    } else if (strcmp(key, "akd") == 0) {
+        imu_turn_angle_pid.kd = value;
+    } else {
+        return false;
+    }
+
+    return true;
+}
+
+// 把 ykp/yki/ykd 指令直接写入 IMU 直线 yaw 环 PID 参数。
+static bool DebugUartApplyImuStraightGainCommand(const char* key, float value)
+{
+    if (strcmp(key, "ykp") == 0) {
+        imu_straight_yaw_pid.kp = value;
+    } else if (strcmp(key, "yki") == 0) {
+        imu_straight_yaw_pid.ki = value;
+    } else if (strcmp(key, "ykd") == 0) {
+        imu_straight_yaw_pid.kd = value;
+    } else {
+        return false;
+    }
+
+    return true;
+}
+
 // 按文本内容执行一条调试串口命令。
 static void DebugUartProcessLine(const char* line)
 {
@@ -203,6 +244,7 @@ static void DebugUartProcessLine(const char* line)
     }
 
     if ((strcmp(line, "stop") == 0) || (strcmp(line, "STOP") == 0)) {
+        ImuControlSetEnabled(false);
         TraceControlSetEnabled(false);
         MotorStopAll();
         DebugUartSendStatus("ok:", "stop");
@@ -220,6 +262,16 @@ static void DebugUartProcessLine(const char* line)
         return;
     }
 
+    if (DebugUartApplyImuTurnGainCommand(key, value)) {
+        DebugUartSendStatus("ok:", line);
+        return;
+    }
+
+    if (DebugUartApplyImuStraightGainCommand(key, value)) {
+        DebugUartSendStatus("ok:", line);
+        return;
+    }
+
     if (strcmp(key, "base") == 0) {
         TraceControlSetBaseSpeed((int32_t) value);
         DebugUartSendStatus("ok:", line);
@@ -227,7 +279,67 @@ static void DebugUartProcessLine(const char* line)
     }
 
     if (strcmp(key, "trace") == 0) {
+        if (value != 0.0f) {
+            ImuControlStop();
+        }
         TraceControlSetEnabled(value != 0.0f);
+        DebugUartSendStatus("ok:", line);
+        return;
+    }
+
+    if (strcmp(key, "turn") == 0) {
+        TraceControlSetEnabled(false);
+        ImuControlSetEnabled(true);
+        if (!ImuControlStartTurn(value)) {
+            DebugUartSendStatus("err:", "jy901_not_ready");
+            return;
+        }
+        DebugUartSendStatus("ok:", line);
+        return;
+    }
+
+    if (strcmp(key, "turnmax") == 0) {
+        ImuControlSetTurnSpeedLimit((int32_t) value);
+        DebugUartSendStatus("ok:", line);
+        return;
+    }
+
+    if (strcmp(key, "turntol") == 0) {
+        ImuControlSetTurnTolerance(value);
+        DebugUartSendStatus("ok:", line);
+        return;
+    }
+
+    if ((strcmp(key, "straight") == 0) || (strcmp(key, "yawline") == 0)) {
+        TraceControlSetEnabled(false);
+        ImuControlSetEnabled(true);
+        if (!ImuControlStartStraight((int32_t) value)) {
+            DebugUartSendStatus("err:", "jy901_not_ready");
+            return;
+        }
+        DebugUartSendStatus("ok:", line);
+        return;
+    }
+
+    if (strcmp(key, "yawtarget") == 0) {
+        TraceControlSetEnabled(false);
+        ImuControlSetEnabled(true);
+        if (!ImuControlStartStraightWithYaw(value, imu_straight_base_speed_counts_per_s)) {
+            DebugUartSendStatus("err:", "jy901_not_ready");
+            return;
+        }
+        DebugUartSendStatus("ok:", line);
+        return;
+    }
+
+    if (strcmp(key, "yawbase") == 0) {
+        ImuControlSetStraightBaseSpeed((int32_t) value);
+        DebugUartSendStatus("ok:", line);
+        return;
+    }
+
+    if (strcmp(key, "yawmax") == 0) {
+        ImuControlSetStraightSpeedDiffLimit((int32_t) value);
         DebugUartSendStatus("ok:", line);
         return;
     }
@@ -252,6 +364,10 @@ static void DebugUartProcessLine(const char* line)
     if ((strcmp(key, "speed") == 0) || (strcmp(key, "target") == 0) || (strcmp(key, "sp") == 0)) {
         if (trace_control_enabled) {
             DebugUartSendStatus("err:", "trace_enabled");
+            return;
+        }
+        if (imu_control_mode != IMU_CONTROL_MODE_IDLE) {
+            DebugUartSendStatus("err:", "imu_active");
             return;
         }
 

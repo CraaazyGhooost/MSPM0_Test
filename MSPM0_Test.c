@@ -6,6 +6,7 @@
 #include "motor.h"
 #include "step_motor.h"
 #include "trace_control.h"
+#include "imu_control.h"
 #include "time_slice.h"
 #include "led_blink.h"
 
@@ -46,6 +47,7 @@ int main(void)
     motor_speed_pid[1].kd = MOTOR_PID_KD;
 
     TraceControlInit();
+    ImuControlInit();
 
     DebugUartSetChannel(0, &debug_ch1);
     DebugUartSetChannel(1, &debug_ch2);
@@ -84,6 +86,7 @@ int main(void)
                 debug_ch1 = jy901_data.roll_deg;
                 debug_ch2 = jy901_data.pitch_deg;
                 debug_ch3 = jy901_data.yaw_deg;
+                ImuControlUpdate();
             }
         }
 

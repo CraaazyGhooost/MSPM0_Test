@@ -96,8 +96,8 @@ GPIO3.associatedPins[1].$name       = "Led2";
 GPIO3.associatedPins[1].assignedPin = "27";
 GPIO3.associatedPins[1].pin.$assign = "PB27";
 GPIO3.associatedPins[2].$name       = "Led3";
-GPIO3.associatedPins[2].assignedPin = "25";
-GPIO3.associatedPins[2].pin.$assign = "PB25";
+GPIO3.associatedPins[2].assignedPin = "8";
+GPIO3.associatedPins[2].pin.$assign = "PB8";
 
 GPIO4.$name                         = "Beep";
 GPIO4.port                          = "PORTB";
