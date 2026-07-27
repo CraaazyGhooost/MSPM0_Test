@@ -7,6 +7,7 @@
  */
 #include "imu_control.h"
 
+#include "control_math.h"
 #include "jy901.h"
 #include "motor.h"
 
@@ -48,37 +49,6 @@ volatile int32_t imu_straight_speed_diff_counts_per_s;
 volatile int32_t imu_straight_speed_diff_max_counts_per_s;
 
 static float imu_turn_last_yaw_deg;
-
-static float ImuControlAbs(float value)
-{
-    return value < 0 ? -value : value;
-}
-
-static int32_t ImuControlAbsInt32(int32_t value)
-{
-    return value < 0 ? -value : value;
-}
-
-static int32_t ImuControlFloatToInt(float value)
-{
-    if (value >= 0.0f) {
-        return (int32_t) (value + 0.5f);
-    }
-
-    return (int32_t) (value - 0.5f);
-}
-
-static float ImuControlNormalizeDelta(float angle_deg)
-{
-    while (angle_deg > 180.0f) {
-        angle_deg -= 360.0f;
-    }
-    while (angle_deg <= -180.0f) {
-        angle_deg += 360.0f;
-    }
-
-    return angle_deg;
-}
 
 static bool ImuControlReadYaw(float* yaw_deg)
 {
@@ -148,13 +118,13 @@ static void ImuControlRunTurnLoop(float yaw_deg)
     float yaw_delta_deg;
     float speed_counts_per_s;
 
-    yaw_delta_deg = ImuControlNormalizeDelta(yaw_deg - imu_turn_last_yaw_deg);
+    yaw_delta_deg = ControlMathNormalizeAngleDelta(yaw_deg - imu_turn_last_yaw_deg);
     imu_turn_last_yaw_deg = yaw_deg;
     imu_current_yaw_deg = yaw_deg;
     imu_turn_current_deg += yaw_delta_deg;
     imu_turn_error_deg = imu_turn_target_deg - imu_turn_current_deg;
 
-    if (ImuControlAbs(imu_turn_error_deg) <= imu_turn_tolerance_deg) {
+    if (ControlMathAbsFloat(imu_turn_error_deg) <= imu_turn_tolerance_deg) {
         ImuControlFinishTurn(true);
         return;
     }
@@ -163,7 +133,8 @@ static void ImuControlRunTurnLoop(float yaw_deg)
     PIDSetActual(&imu_turn_angle_pid, imu_turn_current_deg);
     speed_counts_per_s = PIDCalculate(&imu_turn_angle_pid);
 
-    ImuControlApplyTurnSpeedTarget(ImuControlFloatToInt(speed_counts_per_s));
+    ImuControlApplyTurnSpeedTarget(
+        ControlMathRoundFloatToInt32(speed_counts_per_s));
 }
 
 static void ImuControlRunStraightLoop(float yaw_deg)
@@ -171,7 +142,7 @@ static void ImuControlRunStraightLoop(float yaw_deg)
     float speed_diff_counts_per_s;
 
     imu_current_yaw_deg = yaw_deg;
-    imu_straight_error_deg = ImuControlNormalizeDelta(
+    imu_straight_error_deg = ControlMathNormalizeAngleDelta(
         imu_straight_target_yaw_deg - yaw_deg);
 
     PIDSetTarget(&imu_straight_yaw_pid, 0.0f);
@@ -180,7 +151,7 @@ static void ImuControlRunStraightLoop(float yaw_deg)
     speed_diff_counts_per_s *= (float) IMU_STRAIGHT_SPEED_DIFF_SIGN;
 
     ImuControlApplyStraightSpeedTarget(
-        ImuControlFloatToInt(speed_diff_counts_per_s));
+        ControlMathRoundFloatToInt32(speed_diff_counts_per_s));
 }
 
 // 初始化 IMU 姿态闭环参数。
@@ -277,7 +248,8 @@ bool ImuControlStartStraightWithYaw(float target_yaw_deg, int32_t base_speed_cou
 
     PIDReset(&imu_turn_angle_pid);
     PIDReset(&imu_straight_yaw_pid);
-    imu_straight_target_yaw_deg = ImuControlNormalizeDelta(target_yaw_deg);
+    imu_straight_target_yaw_deg =
+        ControlMathNormalizeAngleDelta(target_yaw_deg);
     imu_straight_base_speed_counts_per_s = base_speed_counts_per_s;
     imu_turn_reached = false;
     imu_turn_error_deg = 0.0f;
@@ -349,7 +321,7 @@ void ImuControlSetEnabled(bool enabled)
 // 设置原地转弯输出速度限幅，单位 counts/s。
 void ImuControlSetTurnSpeedLimit(int32_t speed_counts_per_s)
 {
-    speed_counts_per_s = ImuControlAbsInt32(speed_counts_per_s);
+    speed_counts_per_s = ControlMathAbsInt32(speed_counts_per_s);
     imu_turn_speed_max_counts_per_s = speed_counts_per_s;
     imu_turn_angle_pid.max_control = (float) speed_counts_per_s;
 }
@@ -357,7 +329,7 @@ void ImuControlSetTurnSpeedLimit(int32_t speed_counts_per_s)
 // 设置原地转弯到达目标的角度误差阈值，单位 deg。
 void ImuControlSetTurnTolerance(float tolerance_deg)
 {
-    imu_turn_tolerance_deg = ImuControlAbs(tolerance_deg);
+    imu_turn_tolerance_deg = ControlMathAbsFloat(tolerance_deg);
 }
 
 // 设置直线 yaw PID 的基础前进速度，单位 counts/s。
@@ -372,7 +344,7 @@ void ImuControlSetStraightBaseSpeed(int32_t speed_counts_per_s)
 // 设置直线 yaw PID 输出差速限幅，单位 counts/s。
 void ImuControlSetStraightSpeedDiffLimit(int32_t speed_diff_counts_per_s)
 {
-    speed_diff_counts_per_s = ImuControlAbsInt32(speed_diff_counts_per_s);
+    speed_diff_counts_per_s = ControlMathAbsInt32(speed_diff_counts_per_s);
     imu_straight_speed_diff_max_counts_per_s = speed_diff_counts_per_s;
     imu_straight_yaw_pid.max_control = (float) speed_diff_counts_per_s;
 }

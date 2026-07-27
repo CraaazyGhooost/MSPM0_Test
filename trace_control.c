@@ -6,6 +6,7 @@
  */
 #include "trace_control.h"
 
+#include "control_math.h"
 #include "gray_sensor.h"
 #include "motor.h"
 
@@ -22,15 +23,6 @@ volatile PID trace_position_pid;
 volatile bool trace_control_enabled;
 volatile int32_t trace_base_speed_counts_per_s;
 volatile int32_t trace_speed_diff_counts_per_s;
-
-static int32_t TraceControlFloatToInt(float value)
-{
-    if (value >= 0.0f) {
-        return (int32_t) (value + 0.5f);
-    }
-
-    return (int32_t) (value - 0.5f);
-}
 
 static void TraceControlApplySpeedTarget(int32_t speed_diff_counts_per_s)
 {
@@ -87,7 +79,7 @@ void TraceControlUpdate(void)
     PIDSetActual(&trace_position_pid, (float) line_offset);
     speed_diff = PIDCalculate(&trace_position_pid);
 
-    TraceControlApplySpeedTarget(TraceControlFloatToInt(speed_diff));
+    TraceControlApplySpeedTarget(ControlMathRoundFloatToInt32(speed_diff));
 }
 
 // 设置基础前进速度。

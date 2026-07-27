@@ -25,6 +25,7 @@
 ├── debug_uart.c / .h   # 调试串口：周期数据上报 + 文本命令在线调参
 ├── jy901.c / .h        # JY901 陀螺仪：UART 接收解析姿态角
 ├── step_motor.c / .h   # 双路步进电机：PWM STEP 脉冲 + DIR 方向控制
+├── zdt_stepper_can.c / .h # ZDT 步进驱动器 CAN 命令打包发送
 ├── rpi_uart.c / .h     # 树莓派串口通信：固定帧二进制协议（备用）
 ├── led_blink.c / .h    # 指示灯：12 种预设闪烁模式
 ├── time_slice.c / .h   # 软件时间片调度（基于 1ms 定时中断）
@@ -148,7 +149,7 @@ uint32_t StepMotorGetMaxSpeedPpsForMotor(uint32_t motor_index);
 uint32_t StepMotorGetSharedSpeedPps(void);
 ```
 
-速度单位为 `pps`（STEP 脉冲/秒），正负号表示方向，0 表示停止。当前 SysConfig 把两路 STEP 分别放在 `Step1/TIMG0` 和 `Step2/TIMG7`，两路可同时输出不同绝对值的脉冲频率。超出对应定时器上限的速度会被限幅到该路最大可输出频率。
+速度单位为 `pps`（STEP 脉冲/秒），正负号表示方向，0 表示停止。当前 SysConfig 把两路 STEP 分别放在 `Step1/TIMG8` 和 `Step2/TIMG0`，两路可同时输出不同绝对值的脉冲频率。超出对应定时器上限的速度会被限幅到该路最大可输出频率。
 
 ### 调试串口 (`debug_uart.h`)
 
@@ -214,7 +215,6 @@ JY901 通过 `UART_GYRO` 接入，默认按模块周期上报数据解析。协�
 ```c
 typedef struct {
     uint32_t cnt_10ms, cnt_50ms, cnt_100ms, cnt_200ms;
-    uint32_t cnt_500ms, cnt_1s, cnt_2s, cnt_5s;
 } TimeSlice;
 
 void TimeSliceCheck(TimeSlice* time_slice);
@@ -248,14 +248,15 @@ void LedBlinkTask(void);  // 每 200ms 调用一次，刷新一步
 |----------|------|------|
 | ADC0 / Trace | PA27 | 灰度传感器 ADC 输入 |
 | TIMA0 / Motor | PA8, PA9, PA15, PA12 | 双路 H 桥 PWM（4通道） |
-| TIMG0 / Step1 | PB10 | 0 号步进电机 STEP PWM |
-| TIMG7 / Step2 | PA24 | 1 号步进电机 STEP PWM |
+| TIMG8 / Step1 | PB10 | 0 号步进电机 STEP PWM |
+| TIMG0 / Step2 | PA24 | 1 号步进电机 STEP PWM |
 | TIMG6 / Servo | PA29, PA30 | 舵机 PWM |
 | TIMA1 / TIM_Slice | — | 1ms 定时器 |
 | UART0 / UART_Debug | PA28 (TX), PA31 (RX) | 调试串口 115200 |
 | UART1 / UART_RPi | PA17 (TX), PA18 (RX) | 树莓派串口 115200（备用） |
 | UART2 / UART_HMI | PA21 (TX), PA22 (RX) | HMI 串口 115200 |
-| UART3 / UART_GYRO | PA25 (TX), PA26 (RX) | 陀螺仪串口 115200 |
+| UART3 / UART_GYRO | PA14 (TX), PA25 (RX) | 陀螺仪串口 115200 |
+| CANFD0 / MCAN0 | PA26 (TX), PA13 (RX) | ZDT 步进驱动器 CAN 通信 |
 | GPIOB / Encoder | PB2, PB3, PB15, PB16 | 双路编码器 A/B 相 |
 | GPIOB / LEDs | PB23, PB24, PB25 | 三色状态 LED |
 | GPIOB / ADC_Choose | PB14, PB20, PB21 | 灰度传感器选路地址 |

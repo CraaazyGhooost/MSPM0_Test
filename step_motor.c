@@ -6,20 +6,15 @@
  */
 #include "step_motor.h"
 
+#include "control_math.h"
 #include "ti_msp_dl_config.h"
 
 #define STEP_MOTOR_MIN_PERIOD_TICKS     (2U)
 #define STEP_MOTOR_DUTY_DIVIDER         (2U)
 
-
-static uint32_t StepMotorAbs(int32_t value)
-{
-    if (value < 0) {
-        return ((uint32_t) (-(value + 1))) + 1U;
-    }
-
-    return (uint32_t) value;
-}
+volatile int32_t step_motor_target_speed_pps[STEP_MOTOR_COUNT];
+volatile int32_t step_motor_actual_speed_pps[STEP_MOTOR_COUNT];
+volatile bool step_motor_enabled[STEP_MOTOR_COUNT];
 
 static uint32_t StepMotorLimitFreq(uint32_t freq_pps, uint32_t clk_hz)
 {
@@ -76,7 +71,16 @@ bool StepMotorSetSpeed(uint32_t motor_index, int32_t speed_pps)
     }
 
     clk_hz = (motor_index == 0U) ? Step1_INST_CLK_FREQ : Step2_INST_CLK_FREQ;
-    freq_pps = StepMotorLimitFreq(StepMotorAbs(speed_pps), clk_hz);
+    freq_pps = StepMotorLimitFreq(ControlMathAbsInt32ToU32(speed_pps), clk_hz);
+    step_motor_target_speed_pps[motor_index] = speed_pps;
+    step_motor_enabled[motor_index] = (freq_pps != 0U);
+    if (speed_pps > 0) {
+        step_motor_actual_speed_pps[motor_index] = (int32_t) freq_pps;
+    } else if (speed_pps < 0) {
+        step_motor_actual_speed_pps[motor_index] = -(int32_t) freq_pps;
+    } else {
+        step_motor_actual_speed_pps[motor_index] = 0;
+    }
 
     if (speed_pps > 0) {
         if (motor_index == 0U) {
@@ -139,3 +143,31 @@ void StepMotorStopAll(void)
     StepMotorSetSpeed(1U, 0);
 }
 
+uint32_t StepMotorGetMaxSpeedPpsForMotor(uint32_t motor_index)
+{
+    if (motor_index == 0U) {
+        return Step1_INST_CLK_FREQ / STEP_MOTOR_MIN_PERIOD_TICKS;
+    }
+
+    if (motor_index == 1U) {
+        return Step2_INST_CLK_FREQ / STEP_MOTOR_MIN_PERIOD_TICKS;
+    }
+
+    return 0U;
+}
+
+uint32_t StepMotorGetMaxSpeedPps(void)
+{
+    uint32_t motor0_max;
+    uint32_t motor1_max;
+
+    motor0_max = StepMotorGetMaxSpeedPpsForMotor(0U);
+    motor1_max = StepMotorGetMaxSpeedPpsForMotor(1U);
+
+    return (motor0_max < motor1_max) ? motor0_max : motor1_max;
+}
+
+uint32_t StepMotorGetSharedSpeedPps(void)
+{
+    return ControlMathAbsInt32ToU32(step_motor_actual_speed_pps[0]);
+}

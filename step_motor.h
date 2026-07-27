@@ -10,6 +10,9 @@
 
 #define STEP_MOTOR_COUNT        (2U)
 
+extern volatile int32_t step_motor_target_speed_pps[STEP_MOTOR_COUNT];
+extern volatile int32_t step_motor_actual_speed_pps[STEP_MOTOR_COUNT];
+extern volatile bool step_motor_enabled[STEP_MOTOR_COUNT];
 
 // 初始化步进电机 PWM 输出和方向状态。
 void StepMotorInit(void);

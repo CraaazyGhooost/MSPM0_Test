@@ -14,15 +14,6 @@ TimeSlice slice;
 volatile float debug_ch1 = 0.0f;
 volatile float debug_ch2 = 0.0f;
 volatile float debug_ch3 = 0.0f;
-volatile float debug_ch4 = 0.0f;
-volatile float debug_ch5 = 0.0f;
-volatile float debug_ch6 = 0.0f;
-volatile float debug_ch7 = 0.0f;
-volatile float debug_ch8 = 0.0f;
-
-#define MOTOR_PID_KP                        (0.25f)
-#define MOTOR_PID_KI                        (0.1f)
-#define MOTOR_PID_KD                        (0.0f)
 
 int main(void)
 {
@@ -38,14 +29,6 @@ int main(void)
     MotorInit();
     StepMotorInit();
 
-    motor_speed_pid[0].kp = MOTOR_PID_KP;
-    motor_speed_pid[0].ki = MOTOR_PID_KI;
-    motor_speed_pid[0].kd = MOTOR_PID_KD;
-
-    motor_speed_pid[1].kp = MOTOR_PID_KP;
-    motor_speed_pid[1].ki = MOTOR_PID_KI;
-    motor_speed_pid[1].kd = MOTOR_PID_KD;
-
     TraceControlInit();
     ImuControlInit();
 
@@ -57,9 +40,6 @@ int main(void)
     NVIC_EnableIRQ(TIM_Slice_INST_INT_IRQN);
 
     LedBlinkSetMode(led_blink_mode);
-
-    StepMotorSetSpeed(0, 1000);
-    StepMotorSetSpeed(1, 1000);
 
     while (1) {
         DebugUartProcessCommands();

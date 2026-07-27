@@ -20,6 +20,8 @@ const GPIO5         = GPIO.addInstance();
 const GPIO6         = GPIO.addInstance();
 const GPIO7         = GPIO.addInstance();
 const GPIO8         = GPIO.addInstance();
+const MCAN          = scripting.addModule("/ti/driverlib/MCAN", {}, false);
+const MCAN1         = MCAN.addInstance();
 const PWM           = scripting.addModule("/ti/driverlib/PWM", {}, false);
 const PWM1          = PWM.addInstance();
 const PWM2          = PWM.addInstance();
@@ -38,6 +40,27 @@ const ProjectConfig = scripting.addModule("/ti/project_config/ProjectConfig");
 /**
  * Write custom configuration values to the imported modules.
  */
+const divider9       = system.clockTree["UDIV"];
+divider9.divideValue = 2;
+
+const multiplier2         = system.clockTree["PLL_QDIV"];
+multiplier2.multiplyValue = 4;
+
+const mux4       = system.clockTree["EXHFMUX"];
+mux4.inputSelect = "EXHFMUX_XTAL";
+
+const mux8       = system.clockTree["HSCLKMUX"];
+mux8.inputSelect = "HSCLKMUX_SYSPLL0";
+
+const mux12       = system.clockTree["SYSPLLMUX"];
+mux12.inputSelect = "zSYSPLLMUX_HFCLK";
+
+const pinFunction4                        = system.clockTree["HFXT"];
+pinFunction4.enable                       = true;
+pinFunction4.inputFreq                    = 40;
+pinFunction4.peripheral.hfxInPin.$assign  = "PA5";
+pinFunction4.peripheral.hfxOutPin.$assign = "PA6";
+
 ADC121.$name                             = "Trace";
 ADC121.repeatMode                        = true;
 ADC121.peripheral.$assign                = "ADC0";
@@ -136,6 +159,16 @@ GPIO8.associatedPins[0].$name       = "KEY1";
 GPIO8.associatedPins[0].pin.$assign = "PB17";
 GPIO8.associatedPins[1].$name       = "KEY2";
 GPIO8.associatedPins[1].pin.$assign = "PB18";
+
+MCAN1.$name                    = "MCAN0";
+MCAN1.brsEnable                = false;
+MCAN1.useCalcDataVal           = false;
+MCAN1.loopbackMode             = "internal";
+MCAN1.peripheral.$assign       = "CANFD0";
+MCAN1.peripheral.rxPin.$assign = "PA13";
+MCAN1.peripheral.txPin.$assign = "PA26";
+MCAN1.txPinConfig.$name        = "ti_driverlib_gpio_GPIOPinGeneric9";
+MCAN1.rxPinConfig.$name        = "ti_driverlib_gpio_GPIOPinGeneric18";
 
 PWM1.$name                              = "Motor";
 PWM1.timerStartTimer                    = true;
@@ -282,7 +315,7 @@ UART4.targetBaudRate                   = 115200;
 UART4.$name                            = "UART_GYRO";
 UART4.peripheral.$assign               = "UART3";
 UART4.peripheral.rxPin.$assign         = "PA25";
-UART4.peripheral.txPin.$assign         = "PA26";
+UART4.peripheral.txPin.$assign         = "PA14";
 UART4.txPinConfig.direction            = scripting.forceWrite("OUTPUT");
 UART4.txPinConfig.hideOutputInversion  = scripting.forceWrite(false);
 UART4.txPinConfig.onlyInternalResistor = scripting.forceWrite(false);
@@ -298,6 +331,7 @@ UART4.rxPinConfig.$name                = "ti_driverlib_gpio_GPIOPinGeneric14";
  * version of the tool will not impact the pinmux you originally saw.  These lines can be completely deleted in order to
  * re-solve from scratch.
  */
+pinFunction4.peripheral.$suggestSolution   = "SYSCTL";
 Board.peripheral.$suggestSolution          = "DEBUGSS";
 Board.peripheral.swclkPin.$suggestSolution = "PA20";
 Board.peripheral.swdioPin.$suggestSolution = "PA19";

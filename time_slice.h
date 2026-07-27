@@ -18,7 +18,6 @@
 #ifndef TIME_SLICE_H
 #define TIME_SLICE_H
 
-#include <stdbool.h>
 #include <stdint.h>
 
 
@@ -27,10 +26,6 @@ typedef struct{
     uint32_t cnt_50ms;
     uint32_t cnt_100ms;
     uint32_t cnt_200ms;
-    uint32_t cnt_500ms;
-    uint32_t cnt_1s;
-    uint32_t cnt_2s;
-    uint32_t cnt_5s;
 }TimeSlice;
 
 // 按不同时间片执行各个周期任务。

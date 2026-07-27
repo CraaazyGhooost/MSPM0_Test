@@ -12,7 +12,7 @@
  * - 每 1ms 更新电机测速和速度环
  * - 每 10ms 采样一次灰度传感器
  * - 每 100ms 发送一次调试串口数据
- * - 每 500ms 翻转一次测试 LED
+ * - 每 200ms 刷新一次状态指示灯序列
  *
  * 注意事项：
  * - 这里适合放短小且固定周期的任务，不适合塞入耗时很长的业务逻辑。
@@ -25,7 +25,6 @@
 #include "jy901.h"
 #include "led_blink.h"
 #include "motor.h"
-#include "step_motor.h"
 #include "ti_msp_dl_config.h"
 
 extern TimeSlice slice;
@@ -73,17 +72,5 @@ void TimeSliceCheck(TimeSlice* time_slice){
         time_slice->cnt_200ms = 0;
 
         LedBlinkTask();
-    }
-    if(++time_slice->cnt_500ms >= 500){
-        time_slice->cnt_500ms = 0;
-    }
-    if(++time_slice->cnt_1s >= 1000){
-        time_slice->cnt_1s = 0;
-    }
-    if(++time_slice->cnt_2s >= 2000){
-        time_slice->cnt_2s = 0;
-    }
-    if(++time_slice->cnt_5s >= 5000){
-        time_slice->cnt_5s = 0;
     }
 }

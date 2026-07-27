@@ -11,6 +11,9 @@
 #define MOTOR_SPEED_PERIOD_MS   50U
 #define MOTOR_PWM_PERIOD        1000U
 #define MOTOR_PWM_MAX           ((float) MOTOR_PWM_PERIOD)
+#define MOTOR_PID_KP            0.25f
+#define MOTOR_PID_KI            0.1f
+#define MOTOR_PID_KD            0.0f
 #define MOTOR_PID_MAX_INT       10000.0f
 #define MOTOR_STOP_DEADBAND     1.0f
 
@@ -135,7 +138,7 @@ void MotorInit(void)
     motor_target_speed_counts_per_s[0] = 0;
     motor_pwm_output[0] = 0;
     motor_closed_loop_enabled[0] = false;
-    PIDInit(&motor_speed_pid[0], 0.0f, 0.0f, 0.0f,
+    PIDInit(&motor_speed_pid[0], MOTOR_PID_KP, MOTOR_PID_KI, MOTOR_PID_KD,
         MOTOR_PID_MAX_INT, MOTOR_PWM_MAX);
     MotorApplyOutput(0U, 0.0f);
 
@@ -146,7 +149,7 @@ void MotorInit(void)
     motor_target_speed_counts_per_s[1] = 0;
     motor_pwm_output[1] = 0;
     motor_closed_loop_enabled[1] = false;
-    PIDInit(&motor_speed_pid[1], 0.0f, 0.0f, 0.0f,
+    PIDInit(&motor_speed_pid[1], MOTOR_PID_KP, MOTOR_PID_KI, MOTOR_PID_KD,
         MOTOR_PID_MAX_INT, MOTOR_PWM_MAX);
     MotorApplyOutput(1U, 0.0f);
 
