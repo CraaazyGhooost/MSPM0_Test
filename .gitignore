@@ -1,52 +1,18 @@
-# Build output
-Debug/
-Release/
-build/
-out/
+# Ignore everything by default.
+*
 
-# Object files and linker outputs
-*.o
-*.obj
-*.d
-*.d_raw
-*.elf
-*.out
-*.map
-*.hex
-*.bin
-*.lst
-*.su
-*.a
-*.lib
+# Keep repository rules versioned.
+!.gitignore
 
-# CCS / Eclipse local metadata
-.tiappdata/
-.metadata/
-.recommenders/
+# Keep source code.
+!*.c
+!*.h
 
-# clangd and generated compile databases with local absolute paths
-.clangd
-compile_commands.json
-compile_flags.txt
-.cache/
+# Keep README files.
+!/README
+!/README.*
 
-# Editor and tool caches
-tags
-TAGS
-*.swp
-*.swo
-*.tmp
-*.bak
-*.orig
-*.log
-nvim.log
-
-# Local agent/workspace state
-.agents/
-.codex/
-
-# OS files
-.DS_Store
-Thumbs.db
-desktop.ini
-*.Zone.Identifier
+# Keep TI SysConfig files and directories.
+!*.syscfg
+!sysconfig/
+!sysconfig/**
