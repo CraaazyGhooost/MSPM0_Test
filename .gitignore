@@ -7,6 +7,8 @@
 # Keep source code.
 !*.c
 !*.h
+!user/
+!user/**
 
 # Keep README files.
 !/README
