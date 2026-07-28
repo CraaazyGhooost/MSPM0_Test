@@ -24,6 +24,14 @@
  * - turn=90
  * - straight=2000
  * - stop
+ * - zspeed1=120
+ * - zpos2=6400
+ * - zrel3=-1600
+ * - zpspeed=800
+ * - zacc=10
+ * - zsync=1
+ * - zgo
+ * - zstop1
  *
  * 调用流程：
  * 1. 初始化时调用 DebugUartInit()。
@@ -45,10 +53,12 @@
 #include "ti_msp_dl_config.h"
 #include "trace_control.h"
 #include "imu_control.h"
+#include "zdt_stepper_uart.h"
 
 #define DEBUG_UART_RX_BUF_LEN  64U
 #define DEBUG_UART_ARRAY_SIZE(array) \
     (sizeof(array) / sizeof((array)[0]))
+#define DEBUG_UART_ZDT_DEFAULT_POS_SPEED_RPM    (1000U)
 
 typedef bool (*DebugUartValueHandler)(float value);
 
@@ -70,6 +80,9 @@ static char debug_cmd_buf[DEBUG_UART_RX_BUF_LEN];
 static volatile uint32_t debug_rx_index;
 static volatile bool debug_cmd_ready;
 static volatile bool debug_rx_overflow;
+static uint16_t debug_zdt_position_speed_rpm;
+static uint8_t debug_zdt_acceleration;
+static bool debug_zdt_sync;
 
 // 按文本内容执行一条调试串口命令。
 static void DebugUartProcessLine(const char* line);
@@ -80,6 +93,14 @@ static bool DebugUartApplyMotorGainCommand(const char* key,
 static bool DebugUartApplyPrefixedPidGainCommand(const char* key, float value);
 // 处理只需要写入一个数值的命令。
 static bool DebugUartApplyValueCommand(const char* key, float value);
+// 拆分形如 prefix123 的带编号命令。
+static bool DebugUartSplitNumberedKey(const char* key, char* prefix_buf,
+    uint32_t prefix_buf_len, uint32_t* number);
+// 处理 ZDT 步进驱动器带编号赋值命令。
+static bool DebugUartHandleZdtNumberedCommand(const char* key,
+    uint32_t motor_addr, float value, const char* line);
+// 处理 ZDT 步进驱动器无参数文本命令。
+static bool DebugUartHandleZdtTextCommand(const char* line);
 // 解析形如 key=value 的文本命令。
 static bool DebugUartParseAssign(const char* line, char* key_buf, uint32_t key_buf_len, float* value);
 
@@ -184,6 +205,101 @@ static bool DebugUartParseAssign(const char* line, char* key_buf, uint32_t key_b
     return true;
 }
 
+// 拆分形如 prefix123 的带编号命令。
+static bool DebugUartSplitNumberedKey(const char* key, char* prefix_buf,
+    uint32_t prefix_buf_len, uint32_t* number)
+{
+    uint32_t len;
+    uint32_t digit_start;
+    uint32_t i;
+    uint32_t value;
+    uint32_t digit;
+
+    if ((key == NULL) || (prefix_buf == NULL) ||
+        (number == NULL) || (prefix_buf_len < 2U)) {
+        return false;
+    }
+
+    len = (uint32_t) strlen(key);
+    if (len < 2U) {
+        return false;
+    }
+
+    digit_start = len;
+    while ((digit_start > 0U) &&
+        isdigit((unsigned char) key[digit_start - 1U])) {
+        digit_start--;
+    }
+
+    if ((digit_start == 0U) || (digit_start == len) ||
+        (digit_start >= prefix_buf_len)) {
+        return false;
+    }
+
+    value = 0U;
+    for (i = digit_start; i < len; i++) {
+        digit = (uint32_t) (key[i] - '0');
+        if (value > ((UINT32_MAX - digit) / 10U)) {
+            return false;
+        }
+        value = (value * 10U) + digit;
+    }
+
+    memcpy(prefix_buf, key, digit_start);
+    prefix_buf[digit_start] = '\0';
+    *number = value;
+
+    return true;
+}
+
+static bool DebugUartFloatToInt16(float value, int16_t* output)
+{
+    if ((output == NULL) ||
+        (value < (float) INT16_MIN) || (value > (float) INT16_MAX)) {
+        return false;
+    }
+
+    *output = (int16_t) value;
+
+    return true;
+}
+
+static bool DebugUartFloatToInt32(float value, int32_t* output)
+{
+    if ((output == NULL) ||
+        (value < (float) INT32_MIN) || (value > (float) INT32_MAX)) {
+        return false;
+    }
+
+    *output = (int32_t) value;
+
+    return true;
+}
+
+static bool DebugUartFloatToUint16(float value, uint16_t* output)
+{
+    if ((output == NULL) ||
+        (value < 0.0f) || (value > (float) UINT16_MAX)) {
+        return false;
+    }
+
+    *output = (uint16_t) value;
+
+    return true;
+}
+
+static bool DebugUartFloatToUint8(float value, uint8_t* output)
+{
+    if ((output == NULL) ||
+        (value < 0.0f) || (value > (float) UINT8_MAX)) {
+        return false;
+    }
+
+    *output = (uint8_t) value;
+
+    return true;
+}
+
 static bool DebugUartApplyPidGainCommand(volatile PID* pid,
     const char* key, float value)
 {
@@ -271,6 +387,179 @@ static bool DebugUartHandleStraightSpeedDiffLimit(float value)
     return true;
 }
 
+static bool DebugUartHandleZdtPositionSpeed(float value)
+{
+    uint16_t speed_rpm;
+
+    if (!DebugUartFloatToUint16(value, &speed_rpm)) {
+        return false;
+    }
+
+    debug_zdt_position_speed_rpm = speed_rpm;
+
+    return true;
+}
+
+static bool DebugUartHandleZdtAcceleration(float value)
+{
+    uint8_t acceleration;
+
+    if (!DebugUartFloatToUint8(value, &acceleration)) {
+        return false;
+    }
+
+    debug_zdt_acceleration = acceleration;
+
+    return true;
+}
+
+static bool DebugUartHandleZdtSync(float value)
+{
+    debug_zdt_sync = (value != 0.0f);
+
+    return true;
+}
+
+static bool DebugUartMatchZdtTextCommand(const char* line,
+    const char* command, uint8_t* motor_addr)
+{
+    uint32_t command_len;
+    uint32_t i;
+    uint32_t addr;
+    uint32_t digit;
+
+    if ((line == NULL) || (command == NULL) || (motor_addr == NULL)) {
+        return false;
+    }
+
+    command_len = (uint32_t) strlen(command);
+    if (strncmp(line, command, command_len) != 0) {
+        return false;
+    }
+
+    if (line[command_len] == '\0') {
+        *motor_addr = ZDT_STEPPER_BROADCAST_ADDR;
+        return true;
+    }
+
+    addr = 0U;
+    for (i = command_len; line[i] != '\0'; i++) {
+        if (!isdigit((unsigned char) line[i])) {
+            return false;
+        }
+        digit = (uint32_t) (line[i] - '0');
+        if (addr > (((uint32_t) UINT8_MAX - digit) / 10U)) {
+            return false;
+        }
+        addr = (addr * 10U) + digit;
+    }
+
+    *motor_addr = (uint8_t) addr;
+
+    return true;
+}
+
+// 处理 ZDT 步进驱动器无参数文本命令。
+static bool DebugUartHandleZdtTextCommand(const char* line)
+{
+    uint8_t motor_addr;
+
+    if (DebugUartMatchZdtTextCommand(line, "zstop", &motor_addr)) {
+        ZdtStepperStop(motor_addr, debug_zdt_sync);
+        DebugUartSendOk(line);
+        return true;
+    }
+
+    if (DebugUartMatchZdtTextCommand(line, "zgo", &motor_addr) ||
+        DebugUartMatchZdtTextCommand(line, "zrun", &motor_addr)) {
+        ZdtStepperSyncMove(motor_addr);
+        DebugUartSendOk(line);
+        return true;
+    }
+
+    if (DebugUartMatchZdtTextCommand(line, "zclrpos", &motor_addr)) {
+        ZdtStepperClearPosition(motor_addr);
+        DebugUartSendOk(line);
+        return true;
+    }
+
+    if (DebugUartMatchZdtTextCommand(line, "zclearstall", &motor_addr)) {
+        ZdtStepperClearStallProtection(motor_addr);
+        DebugUartSendOk(line);
+        return true;
+    }
+
+    return false;
+}
+
+// 处理 ZDT 步进驱动器带编号赋值命令。
+static bool DebugUartHandleZdtNumberedCommand(const char* key,
+    uint32_t motor_addr, float value, const char* line)
+{
+    int16_t speed_rpm;
+    int32_t position_pulses;
+
+    if ((strcmp(key, "zspeed") != 0) && (strcmp(key, "zsp") != 0) &&
+        (strcmp(key, "zv") != 0) && (strcmp(key, "zpos") != 0) &&
+        (strcmp(key, "zabs") != 0) && (strcmp(key, "zrel") != 0) &&
+        (strcmp(key, "zen") != 0) && (strcmp(key, "zstop") != 0)) {
+        return false;
+    }
+
+    if (motor_addr > (uint32_t) UINT8_MAX) {
+        DebugUartSendError("zdt_addr_range");
+        return true;
+    }
+
+    if ((strcmp(key, "zspeed") == 0) || (strcmp(key, "zsp") == 0) ||
+        (strcmp(key, "zv") == 0)) {
+        if (!DebugUartFloatToInt16(value, &speed_rpm)) {
+            DebugUartSendError("zdt_speed_range");
+            return true;
+        }
+        ZdtStepperSetSpeedEx((uint8_t) motor_addr, speed_rpm,
+            debug_zdt_acceleration, debug_zdt_sync);
+        DebugUartSendOk(line);
+        return true;
+    }
+
+    if ((strcmp(key, "zpos") == 0) || (strcmp(key, "zabs") == 0)) {
+        if (!DebugUartFloatToInt32(value, &position_pulses)) {
+            DebugUartSendError("zdt_pos_range");
+            return true;
+        }
+        ZdtStepperMoveAbsolute((uint8_t) motor_addr, position_pulses,
+            debug_zdt_position_speed_rpm, debug_zdt_acceleration,
+            debug_zdt_sync);
+        DebugUartSendOk(line);
+        return true;
+    }
+
+    if (strcmp(key, "zrel") == 0) {
+        if (!DebugUartFloatToInt32(value, &position_pulses)) {
+            DebugUartSendError("zdt_pos_range");
+            return true;
+        }
+        ZdtStepperMoveRelative((uint8_t) motor_addr, position_pulses,
+            debug_zdt_position_speed_rpm, debug_zdt_acceleration,
+            debug_zdt_sync);
+        DebugUartSendOk(line);
+        return true;
+    }
+
+    if (strcmp(key, "zen") == 0) {
+        ZdtStepperEnable((uint8_t) motor_addr, value != 0.0f,
+            debug_zdt_sync);
+        DebugUartSendOk(line);
+        return true;
+    }
+
+    ZdtStepperStop((uint8_t) motor_addr, debug_zdt_sync);
+    DebugUartSendOk(line);
+
+    return true;
+}
+
 // 处理只需要写入一个数值的命令。
 static bool DebugUartApplyValueCommand(const char* key, float value)
 {
@@ -279,7 +568,10 @@ static bool DebugUartApplyValueCommand(const char* key, float value)
         {"turnmax", DebugUartHandleTurnSpeedLimit},
         {"turntol", DebugUartHandleTurnTolerance},
         {"yawbase", DebugUartHandleStraightBase},
-        {"yawmax", DebugUartHandleStraightSpeedDiffLimit}
+        {"yawmax", DebugUartHandleStraightSpeedDiffLimit},
+        {"zpspeed", DebugUartHandleZdtPositionSpeed},
+        {"zacc", DebugUartHandleZdtAcceleration},
+        {"zsync", DebugUartHandleZdtSync}
     };
     uint32_t i;
 
@@ -297,8 +589,9 @@ static void DebugUartProcessLine(const char* line)
 {
     // 解析并执行一行完整的调试命令。
     char key[16];
+    char numbered_key[16];
+    uint32_t command_number;
     uint32_t motor_index;
-    uint32_t key_len;
     float value;
 
     if ((line == NULL) || (line[0] == '\0')) {
@@ -309,7 +602,12 @@ static void DebugUartProcessLine(const char* line)
         ImuControlSetEnabled(false);
         TraceControlSetEnabled(false);
         MotorStopAll();
+        ZdtStepperStop(ZDT_STEPPER_BROADCAST_ADDR, false);
         DebugUartSendOk("stop");
+        return;
+    }
+
+    if (DebugUartHandleZdtTextCommand(line)) {
         return;
     }
 
@@ -318,7 +616,6 @@ static void DebugUartProcessLine(const char* line)
         return;
     }
 
-    key_len = (uint32_t) strlen(key);
     if (DebugUartApplyPrefixedPidGainCommand(key, value)) {
         DebugUartSendOk(line);
         return;
@@ -371,24 +668,31 @@ static void DebugUartProcessLine(const char* line)
         return;
     }
 
-    if ((key_len < 2U) || !isdigit((unsigned char) key[key_len - 1U])) {
+    if (!DebugUartSplitNumberedKey(key, numbered_key,
+        sizeof(numbered_key), &command_number)) {
         DebugUartSendError("unknown_cmd");
         return;
     }
 
-    motor_index = (uint32_t) (key[key_len - 1U] - '1');
-    key[key_len - 1U] = '\0';
-    if (motor_index >= 2U) {
-        DebugUartSendError("motor_range");
+    if (DebugUartHandleZdtNumberedCommand(numbered_key, command_number,
+        value, line)) {
         return;
     }
 
-    if (DebugUartApplyMotorGainCommand(key, motor_index, value)) {
+    if ((command_number == 0U) || (command_number > 2U)) {
+        DebugUartSendError("motor_range");
+        return;
+    }
+    motor_index = command_number - 1U;
+
+    if (DebugUartApplyMotorGainCommand(numbered_key, motor_index, value)) {
         DebugUartSendOk(line);
         return;
     }
 
-    if ((strcmp(key, "speed") == 0) || (strcmp(key, "target") == 0) || (strcmp(key, "sp") == 0)) {
+    if ((strcmp(numbered_key, "speed") == 0) ||
+        (strcmp(numbered_key, "target") == 0) ||
+        (strcmp(numbered_key, "sp") == 0)) {
         if (trace_control_enabled) {
             DebugUartSendError("trace_enabled");
             return;
@@ -420,6 +724,9 @@ void DebugUartInit(void)
     debug_rx_index = 0U;
     debug_cmd_ready = false;
     debug_rx_overflow = false;
+    debug_zdt_position_speed_rpm = DEBUG_UART_ZDT_DEFAULT_POS_SPEED_RPM;
+    debug_zdt_acceleration = ZDT_STEPPER_DEFAULT_ACCEL;
+    debug_zdt_sync = false;
 
     DL_UART_Main_enableInterrupt(UART_Debug_INST,
         DL_UART_MAIN_INTERRUPT_RX |

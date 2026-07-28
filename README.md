@@ -25,7 +25,7 @@
 ├── debug_uart.c / .h   # 调试串口：周期数据上报 + 文本命令在线调参
 ├── jy901.c / .h        # JY901 陀螺仪：UART 接收解析姿态角
 ├── step_motor.c / .h   # 双路步进电机：PWM STEP 脉冲 + DIR 方向控制
-├── zdt_stepper_can.c / .h # ZDT 步进驱动器 CAN 命令打包发送
+├── zdt_stepper_uart.c / .h # ZDT 步进驱动器：TTL 串口命令发送
 ├── rpi_uart.c / .h     # 树莓派串口通信：固定帧二进制协议（备用）
 ├── led_blink.c / .h    # 指示灯：12 种预设闪烁模式
 ├── time_slice.c / .h   # 软件时间片调度（基于 1ms 定时中断）
@@ -151,6 +151,26 @@ uint32_t StepMotorGetSharedSpeedPps(void);
 
 速度单位为 `pps`（STEP 脉冲/秒），正负号表示方向，0 表示停止。当前 SysConfig 把两路 STEP 分别放在 `Step1/TIMG8` 和 `Step2/TIMG0`，两路可同时输出不同绝对值的脉冲频率。超出对应定时器上限的速度会被限幅到该路最大可输出频率。
 
+### ZDT TTL 步进驱动器 (`zdt_stepper_uart.h`)
+
+```c
+void ZdtStepperUartInit(void);
+bool ZdtStepperEnable(uint8_t motor_addr, bool enable, bool sync);
+bool ZdtStepperSetSpeed(uint8_t motor_addr, int16_t speed_rpm);
+bool ZdtStepperSetSpeedEx(uint8_t motor_addr, int16_t speed_rpm,
+    uint8_t acceleration, bool sync);
+bool ZdtStepperSetTargetPosition(uint8_t motor_addr,
+    int32_t target_pulses, uint16_t speed_rpm);
+bool ZdtStepperMoveAbsolute(uint8_t motor_addr, int32_t target_pulses,
+    uint16_t speed_rpm, uint8_t acceleration, bool sync);
+bool ZdtStepperMoveRelative(uint8_t motor_addr, int32_t pulses,
+    uint16_t speed_rpm, uint8_t acceleration, bool sync);
+bool ZdtStepperStop(uint8_t motor_addr, bool sync);
+bool ZdtStepperSyncMove(uint8_t motor_addr);
+```
+
+`motor_addr` 为驱动器地址，`1` 表示第 1 个电机，`2` 表示第 2 个电机，`0` 为广播地址。正速度或正位置按协议方向 `CW` 发送，负值按 `CCW` 发送；如需明确指定方向，可调用 `ZdtStepperSetSpeedRaw()` 或 `ZdtStepperSetPositionRaw()`。底层使用 `UART_GYRO_INST` 发送 TTL 串口帧，JY901 仍负责该串口的 RX 中断解析。
+
 ### 调试串口 (`debug_uart.h`)
 
 ```c
@@ -185,7 +205,17 @@ DebugUartSetChannelCount(2);
 | `yawtarget=30` | 以指定 yaw 角作为目标方向直线行驶 |
 | `ykp=30` / `yki=0` / `ykd=0` | 设置直线 yaw 保持 PID 参数 |
 | `yawbase=2000` / `yawmax=1200` | 设置直线基础速度和 yaw 差速限幅 |
-| `stop` | 停车并关闭寻迹 |
+| `zspeed1=120` / `zsp2=-80` | 设置 ZDT 地址 1/2 的速度，单位 rpm，正负号表示方向 |
+| `zpos1=6400` / `zabs2=-3200` | 设置 ZDT 地址 1/2 的绝对目标位置，单位脉冲 |
+| `zrel1=1600` | 设置 ZDT 地址 1 相对运动距离，单位脉冲 |
+| `zen1=1` / `zen1=0` | 使能/失能 ZDT 地址 1 |
+| `zpspeed=1000` | 设置 `zposN`/`zrelN` 使用的位置模式速度，单位 rpm |
+| `zacc=10` | 设置后续 ZDT 命令使用的加速度参数 |
+| `zsync=1` / `zsync=0` | 设置后续 ZDT 命令是否使用同步标志 |
+| `zgo` / `zgo1` | 广播或指定地址执行同步运动 |
+| `zstop` / `zstop1` | 广播或指定地址停止 ZDT 步进电机 |
+| `zclrpos1` | 清零 ZDT 地址 1 的当前位置 |
+| `stop` | 停车、停止 ZDT 广播运动并关闭寻迹 |
 
 ### JY901 陀螺仪 (`jy901.h`)
 
@@ -255,7 +285,7 @@ void LedBlinkTask(void);  // 每 200ms 调用一次，刷新一步
 | UART0 / UART_Debug | PA28 (TX), PA31 (RX) | 调试串口 115200 |
 | UART1 / UART_RPi | PA17 (TX), PA18 (RX) | 树莓派串口 115200（备用） |
 | UART2 / UART_HMI | PA21 (TX), PA22 (RX) | HMI 串口 115200 |
-| UART3 / UART_GYRO | PA14 (TX), PA25 (RX) | 陀螺仪串口 115200 |
+| UART3 / UART_GYRO | PA14 (TX), PA25 (RX) | 陀螺仪 / ZDT TTL 步进驱动器串口 115200 |
 | CANFD0 / MCAN0 | PA26 (TX), PA13 (RX) | ZDT 步进驱动器 CAN 通信 |
 | GPIOB / Encoder | PB2, PB3, PB15, PB16 | 双路编码器 A/B 相 |
 | GPIOB / LEDs | PB23, PB24, PB25 | 三色状态 LED |

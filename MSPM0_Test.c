@@ -9,6 +9,7 @@
 #include "imu_control.h"
 #include "time_slice.h"
 #include "led_blink.h"
+#include "zdt_stepper_uart.h"
 
 TimeSlice slice;
 volatile float debug_ch1 = 0.0f;
@@ -26,6 +27,7 @@ int main(void)
     GraySensorInit();
     DebugUartInit();
     Jy901Init();
+    ZdtStepperUartInit();
     MotorInit();
     StepMotorInit();
 
