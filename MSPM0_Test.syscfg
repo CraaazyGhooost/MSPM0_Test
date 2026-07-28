@@ -3,8 +3,14 @@
  * via the GUI or CLI. Run CLI with '--help' for additional information on how to override these arguments.
  * @cliArgs --device "MSPM0G350X" --part "Default" --package "LQFP-64(PM)" --product "mspm0_sdk@2.10.00.04"
  * @v2CliArgs --device "MSPM0G3507" --package "LQFP-64(PM)" --product "mspm0_sdk@2.10.00.04"
- * @versions {"tool":"1.26.2+4477"}
+ * @versions {"tool":"1.27.1+4634"}
  */
+scripting.excludeFromBuild("device_linker.cmd");
+scripting.excludeFromBuild("device_linker.lds");
+scripting.excludeFromBuild("device.opt");
+scripting.excludeFromBuild("device.cmd.genlibs");
+scripting.excludeFromBuild("device.lds.genlibs");
+scripting.excludeFromBuild("Event.dot");
 
 /**
  * Import the modules used in this configuration.

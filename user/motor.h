@@ -30,6 +30,7 @@
 
 extern volatile int32_t motor_position_count[2];
 extern volatile int32_t motor_speed_counts_per_s[2];
+extern volatile float motor_line_speed_mps[2];
 extern volatile int32_t motor_target_speed_counts_per_s[2];
 extern volatile int32_t motor_pwm_output[2];
 extern volatile bool motor_closed_loop_enabled[2];

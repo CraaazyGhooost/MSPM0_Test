@@ -16,9 +16,14 @@
 #define MOTOR_PID_KD            0.0f
 #define MOTOR_PID_MAX_INT       10000.0f
 #define MOTOR_STOP_DEADBAND     1.0f
+#define MOTOR_WHEEL_DIAMETER_M  0.06f
+#define MOTOR_REDUCTION_RATIO   28.0f
+#define MOTOR_ENCODER_PPR       13.0f
+#define MOTOR_PI                3.14159f
 
 volatile int32_t motor_position_count[2];
 volatile int32_t motor_speed_counts_per_s[2];
+volatile float motor_line_speed_mps[2];
 volatile int32_t motor_target_speed_counts_per_s[2];
 volatile int32_t motor_pwm_output[2];
 volatile bool motor_closed_loop_enabled[2];
@@ -44,6 +49,12 @@ static const uint32_t motor_pwm_reverse_index[2] = {
 static uint8_t motor_state[2];
 static int32_t motor_last_sample_count[2];
 static uint32_t motor_tick_ms;
+
+static float MotorCountsPerSecondToLineSpeed(int32_t speed_counts_per_s)
+{
+    return MOTOR_PI * MOTOR_WHEEL_DIAMETER_M * (float) speed_counts_per_s /
+        MOTOR_REDUCTION_RATIO / MOTOR_ENCODER_PPR;
+}
 
 // 根据控制量设置 H 桥两路 PWM 占空比。
 static void MotorApplyOutput(uint32_t motor_index, float control)
@@ -135,6 +146,7 @@ void MotorInit(void)
     motor_position_count[0] = 0;
     motor_last_sample_count[0] = 0;
     motor_speed_counts_per_s[0] = 0;
+    motor_line_speed_mps[0] = 0.0f;
     motor_target_speed_counts_per_s[0] = 0;
     motor_pwm_output[0] = 0;
     motor_closed_loop_enabled[0] = false;
@@ -146,6 +158,7 @@ void MotorInit(void)
     motor_position_count[1] = 0;
     motor_last_sample_count[1] = 0;
     motor_speed_counts_per_s[1] = 0;
+    motor_line_speed_mps[1] = 0.0f;
     motor_target_speed_counts_per_s[1] = 0;
     motor_pwm_output[1] = 0;
     motor_closed_loop_enabled[1] = false;
@@ -173,6 +186,8 @@ void MotorTick1ms(void)
     motor_last_sample_count[0] = motor_position_count[0];
     motor_speed_counts_per_s[0] =
         (delta * 1000) / (int32_t) MOTOR_SPEED_PERIOD_MS;
+    motor_line_speed_mps[0] =
+        MotorCountsPerSecondToLineSpeed(motor_speed_counts_per_s[0]);
 
     if (motor_closed_loop_enabled[0]) {
         MotorRunSpeedLoop(0U);
@@ -185,6 +200,8 @@ void MotorTick1ms(void)
     motor_last_sample_count[1] = motor_position_count[1];
     motor_speed_counts_per_s[1] =
         (delta * 1000) / (int32_t) MOTOR_SPEED_PERIOD_MS;
+    motor_line_speed_mps[1] =
+        MotorCountsPerSecondToLineSpeed(motor_speed_counts_per_s[1]);
 
     if (motor_closed_loop_enabled[1]) {
         MotorRunSpeedLoop(1U);
